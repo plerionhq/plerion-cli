@@ -1883,7 +1883,10 @@ async fn test_cli_triage_decisions_get_not_found() {
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("HTTP error 404 (DecisionNotFound)"), "stderr: {stderr}");
-    assert!(stderr.contains(&format!("Triage decision '{TD_ID}' was not found")));
+    assert!(
+        stderr.contains("Triage decision not found. Run `plerion triage decisions list`"),
+        "stderr: {stderr}"
+    );
 }
 
 #[tokio::test]

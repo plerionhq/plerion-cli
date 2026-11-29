@@ -463,14 +463,24 @@ fn test_explain_tenant_not_on_triage() {
 }
 
 #[test]
-fn test_explain_not_found_names_the_decision() {
+fn test_explain_not_found_does_not_repeat_the_server_message() {
     let body = r#"{"errors":[{"code":"DecisionNotFound","message":"Triage decision not found"}]}"#;
     let text = explain_error(api_error(404, body), Some(DECISION_ID)).to_string();
     assert_eq!(
         text,
+        "HTTP error 404 (DecisionNotFound): Triage decision not found. Run \
+         `plerion triage decisions list` to see the decisions this key can read."
+    );
+}
+
+#[test]
+fn test_explain_not_found_without_a_message_names_the_decision() {
+    let text = explain_error(api_error(404, ""), Some(DECISION_ID)).to_string();
+    assert_eq!(
+        text,
         format!(
-            "HTTP error 404 (DecisionNotFound): Triage decision not found. Triage decision '{DECISION_ID}' \
-             was not found. Run `plerion triage decisions list` to see the decisions this key can read."
+            "HTTP error 404: Triage decision '{DECISION_ID}' was not found. Run \
+             `plerion triage decisions list` to see the decisions this key can read."
         )
     );
 }

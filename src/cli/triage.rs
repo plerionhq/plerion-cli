@@ -427,6 +427,11 @@ pub fn explain_error(err: PlerionError, decision_id: Option<&str>) -> anyhow::Er
             ),
             None => "Read the decision again, then edit again.".to_string(),
         }),
+        // The server's message already says the decision was not found.
+        404 if !server_message.is_empty() && decision_id.is_some() => Some(
+            "Run `plerion triage decisions list` to see the decisions this key can read."
+                .to_string(),
+        ),
         404 => Some(match decision_id {
             Some(id) => format!(
                 "Triage decision '{id}' was not found. Run `plerion triage decisions list` to see \
