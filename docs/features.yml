@@ -32,6 +32,6 @@ features:
   - id: triage
     role: "plerion triage decisions lists, gets, creates, edits and deletes triage decisions."
   - id: vulnerabilities
-    role: "plerion vulnerabilities lists and gets vulnerabilities, and creates, updates and deletes their exemptions."
+    role: "plerion vulnerabilities lists vulnerabilities, and lists, gets, creates, updates and deletes their exemptions."
   - id: well-architected-frameworks
     role: "plerion well-architected-frameworks lists frameworks, requests a report and downloads it."
