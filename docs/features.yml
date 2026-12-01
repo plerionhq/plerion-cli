@@ -1,0 +1,8 @@
+# Features this service serves. Pulled into the platform registry daily and
+# inverted into the feature -> repos map (features/ in plerionhq/platform-registry).
+# Format: platform-registry standards/feature-declarations.md
+features:
+  - id: cli
+    role: "Owner — the plerion command-line tool, which wraps the tenant /v1 API, including iac scan and triage decisions edit."
+  - id: triage
+    role: "plerion triage decisions edit reads and updates triage decisions."
