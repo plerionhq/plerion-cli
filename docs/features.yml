@@ -2,32 +2,36 @@
 # Read by Plerion's internal docs aggregation.
 features:
   - id: alerts
-    role: "plerion alerts reads alerts."
+    role: "plerion alerts lists alerts."
   - id: asset-groups
-    role: "plerion asset-groups manages asset groups."
+    role: "plerion asset-groups lists, gets, creates, updates and deletes asset groups."
   - id: assets
-    role: "plerion assets reads assets."
+    role: "plerion assets lists and gets assets, and gets an asset's SBOM."
   - id: audit-logs
-    role: "plerion audit-logs reads audit logs."
+    role: "plerion audit-logs lists audit log entries."
   - id: cli
     role: "Owner — the plerion command-line tool, which wraps the tenant /v1 API, including iac scan and triage decisions edit."
   - id: code-security
-    role: "plerion iac scan scans infrastructure as code."
+    role: "plerion iac scans infrastructure as code, lists scans, and gets a scan's findings and vulnerabilities."
   - id: compliance-frameworks
-    role: "plerion compliance-frameworks reads compliance frameworks."
+    role: "plerion compliance-frameworks lists frameworks, requests a report and downloads it."
   - id: custom-checks
-    role: "plerion custom-checks manages custom checks."
+    role: "plerion custom-checks lists, gets, creates, updates and deletes custom checks, and dry-runs them."
   - id: custom-reports
-    role: "plerion custom-reports manages custom reports."
+    role: "plerion custom-reports lists custom reports."
   - id: findings
-    role: "plerion findings reads findings."
+    role: "plerion findings lists findings."
   - id: integrations
-    role: "plerion integrations reads integrations."
+    role: "plerion integrations lists integrations and sets their tags."
   - id: profiles
-    role: "plerion profiles reads profiles."
+    role: "plerion profiles lists and gets profiles, and replaces a profile's detection exemptions."
+  - id: tenants
+    role: "plerion tenant gets the tenant and its usage, lists the API operations the key may call, and gets, sets or clears the default home dashboard."
+  - id: top-risks
+    role: "plerion risks lists and gets risks."
   - id: triage
-    role: "plerion triage decisions edit reads and updates triage decisions."
+    role: "plerion triage decisions lists, gets, creates, edits and deletes triage decisions."
   - id: vulnerabilities
-    role: "plerion vulnerabilities reads vulnerabilities."
+    role: "plerion vulnerabilities lists and gets vulnerabilities, and creates, updates and deletes their exemptions."
   - id: well-architected-frameworks
-    role: "plerion well-architected-frameworks reads Well-Architected frameworks."
+    role: "plerion well-architected-frameworks lists frameworks, requests a report and downloads it."
