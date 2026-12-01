@@ -1,8 +1,33 @@
-# Features this service serves. Pulled into the platform registry daily and
-# inverted into the feature -> repos map (features/ in plerionhq/platform-registry).
-# Format: platform-registry standards/feature-declarations.md
+# Product features this repo serves, by feature id.
+# Read by Plerion's internal docs aggregation.
 features:
+  - id: alerts
+    role: "plerion alerts reads alerts."
+  - id: asset-groups
+    role: "plerion asset-groups manages asset groups."
+  - id: assets
+    role: "plerion assets reads assets."
+  - id: audit-logs
+    role: "plerion audit-logs reads audit logs."
   - id: cli
     role: "Owner — the plerion command-line tool, which wraps the tenant /v1 API, including iac scan and triage decisions edit."
+  - id: code-security
+    role: "plerion iac scan scans infrastructure as code."
+  - id: compliance-frameworks
+    role: "plerion compliance-frameworks reads compliance frameworks."
+  - id: custom-checks
+    role: "plerion custom-checks manages custom checks."
+  - id: custom-reports
+    role: "plerion custom-reports manages custom reports."
+  - id: findings
+    role: "plerion findings reads findings."
+  - id: integrations
+    role: "plerion integrations reads integrations."
+  - id: profiles
+    role: "plerion profiles reads profiles."
   - id: triage
     role: "plerion triage decisions edit reads and updates triage decisions."
+  - id: vulnerabilities
+    role: "plerion vulnerabilities reads vulnerabilities."
+  - id: well-architected-frameworks
+    role: "plerion well-architected-frameworks reads Well-Architected frameworks."
