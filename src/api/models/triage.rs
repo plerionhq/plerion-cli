@@ -4,7 +4,8 @@ use crate::api::models::findings::PaginationMeta;
 use crate::output::TableRenderable;
 
 /// A triage decision: a rule saying which findings or vulnerabilities it
-/// covers, and what to do with them.
+/// covers, and what to do with them: exempt them, or mark one finding as a
+/// true positive.
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct TriageDecision {
@@ -12,6 +13,7 @@ pub struct TriageDecision {
     pub subject_kind: Option<String>,
     pub rule: Option<TriageRule>,
     pub exemption: Option<TriageExemption>,
+    pub modification: Option<TriageModification>,
     pub outcome: Option<String>,
     pub note: Option<String>,
     pub status: Option<String>,
@@ -52,6 +54,12 @@ pub struct TriageCondition {
 pub struct TriageExemption {
     pub reason: Option<String>,
     pub until_at: Option<String>,
+}
+
+/// A true positive: `{"verdict": "TRUE_POSITIVE"}`.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct TriageModification {
+    pub verdict: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

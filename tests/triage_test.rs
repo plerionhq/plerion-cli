@@ -54,6 +54,7 @@ fn create_args() -> CreateDecisionArgs {
         reason: None,
         until: None,
         note: None,
+        true_positive: false,
     }
 }
 
@@ -65,6 +66,7 @@ fn edit_args() -> EditDecisionArgs {
         reason: None,
         until: None,
         clear_until: false,
+        true_positive: false,
         note: None,
         updated_at: None,
     }
@@ -291,7 +293,8 @@ fn test_create_body_names_every_missing_flag() {
     let err = create_body(&create_args()).unwrap_err().to_string();
     assert_eq!(
         err,
-        "A decision needs --subject-kind, --rule, --reason, --note. Pass them as flags or in --file."
+        "A decision needs --subject-kind, --rule, --reason, --note. Pass them as flags or in --file. \
+         To mark a finding as a true positive, pass --true-positive in place of --reason."
     );
 }
 
@@ -361,6 +364,7 @@ fn test_edit_note_only_reads_the_current_decision_and_keeps_the_rest() {
         json!({
             "rule": rule_json(),
             "exemption": { "reason": "ACCEPTED_RISK", "untilAt": "2027-01-01T00:00:00.000Z" },
+            "modification": null,
             "note": "Renewed",
             "updatedAt": "2026-11-02T00:00:00.000Z"
         })
@@ -423,6 +427,7 @@ fn test_edit_from_get_output_uses_its_updated_at_and_drops_subject_kind() {
         json!({
             "rule": rule_json(),
             "exemption": { "reason": "ACCEPTED_RISK", "untilAt": "2027-01-01T00:00:00.000Z" },
+            "modification": null,
             "note": "Edited in a file",
             "updatedAt": "2026-11-02T00:00:00.000Z"
         })
@@ -438,6 +443,269 @@ fn test_edit_refuses_a_decision_with_hidden_values() {
     let input = EditInput::from_args(&EditDecisionArgs { reason: Some("FALSE_POSITIVE".into()), ..edit_args() }).unwrap();
     let err = input.into_body(Some(&current)).unwrap_err().to_string();
     assert!(err.contains("cannot see"), "{err}");
+}
+
+// --- true positive ---
+
+const FINDING_PRN: &str = "prn:findings:int-1:x";
+
+fn one_finding_rule() -> serde_json::Value {
+    json!({
+        "version": 1,
+        "conditions": [
+            { "field": "check", "comparison": "isAnyOf", "values": ["PLERION-AWS-16"] },
+            { "field": "finding", "comparison": "isAnyOf", "values": [FINDING_PRN] }
+        ]
+    })
+}
+
+fn true_positive_json() -> serde_json::Value {
+    let mut d = decision_json();
+    d["rule"] = one_finding_rule();
+    d["exemption"] = json!(null);
+    d["modification"] = json!({ "verdict": "TRUE_POSITIVE" });
+    d["outcome"] = json!("marked_true_positive");
+    d["note"] = json!(null);
+    d
+}
+
+fn true_positive() -> TriageDecision {
+    serde_json::from_value(true_positive_json()).unwrap()
+}
+
+#[test]
+fn test_true_positive_row_shows_the_outcome_and_no_reason() {
+    let row = true_positive().row();
+    assert_eq!(row[2], "marked_true_positive");
+    assert_eq!(row[3], "");
+    assert_eq!(row[4], "");
+    assert_eq!(row[8], "");
+}
+
+#[test]
+fn test_true_positive_keeps_its_modification_in_json_output() {
+    let v = serde_json::to_value(true_positive()).unwrap();
+    assert_eq!(v["modification"], json!({ "verdict": "TRUE_POSITIVE" }));
+    assert_eq!(v["exemption"], json!(null));
+}
+
+#[test]
+fn test_create_true_positive_needs_no_reason_or_note() {
+    let args = CreateDecisionArgs {
+        subject_kind: Some("finding".into()),
+        rule: Some(one_finding_rule().to_string()),
+        true_positive: true,
+        ..create_args()
+    };
+    assert_eq!(
+        create_body(&args).unwrap(),
+        json!({
+            "subjectKind": "finding",
+            "rule": one_finding_rule(),
+            "modification": { "verdict": "TRUE_POSITIVE" }
+        })
+    );
+}
+
+#[test]
+fn test_create_true_positive_sends_a_note_when_given() {
+    let args = CreateDecisionArgs {
+        subject_kind: Some("finding".into()),
+        rule: Some(one_finding_rule().to_string()),
+        true_positive: true,
+        note: Some("Confirmed with the owner".into()),
+        ..create_args()
+    };
+    assert_eq!(create_body(&args).unwrap()["note"], "Confirmed with the owner");
+}
+
+#[test]
+fn test_create_from_true_positive_get_output() {
+    let path = write_temp_json("create-from-tp", &true_positive_json());
+    let args = CreateDecisionArgs { file: Some(path.to_string_lossy().into()), ..create_args() };
+    let body = create_body(&args).unwrap();
+    std::fs::remove_file(path).ok();
+    assert_eq!(
+        body,
+        json!({
+            "subjectKind": "finding",
+            "rule": one_finding_rule(),
+            "modification": { "verdict": "TRUE_POSITIVE" },
+            "note": null
+        })
+    );
+}
+
+#[test]
+fn test_create_true_positive_flag_wins_over_an_exemption_in_the_file() {
+    let path = write_temp_json("create-tp-over-exemption", &decision_json());
+    let args = CreateDecisionArgs {
+        file: Some(path.to_string_lossy().into()),
+        rule: Some(one_finding_rule().to_string()),
+        true_positive: true,
+        ..create_args()
+    };
+    let body = create_body(&args).unwrap();
+    std::fs::remove_file(path).ok();
+    assert!(body.get("exemption").is_none(), "{body}");
+    assert_eq!(body["modification"], json!({ "verdict": "TRUE_POSITIVE" }));
+}
+
+#[test]
+fn test_create_reason_flag_wins_over_a_true_positive_in_the_file() {
+    let path = write_temp_json("create-exemption-over-tp", &true_positive_json());
+    let args = CreateDecisionArgs {
+        file: Some(path.to_string_lossy().into()),
+        reason: Some("FALSE_POSITIVE".into()),
+        note: Some("n".into()),
+        ..create_args()
+    };
+    let body = create_body(&args).unwrap();
+    std::fs::remove_file(path).ok();
+    assert!(body.get("modification").is_none(), "{body}");
+    assert_eq!(body["exemption"], json!({ "reason": "FALSE_POSITIVE", "untilAt": null }));
+}
+
+#[test]
+fn test_create_without_a_reason_names_the_true_positive_flag() {
+    let args = CreateDecisionArgs {
+        subject_kind: Some("finding".into()),
+        rule: Some(one_finding_rule().to_string()),
+        ..create_args()
+    };
+    let err = create_body(&args).unwrap_err().to_string();
+    assert_eq!(
+        err,
+        "A decision needs --reason, --note. Pass them as flags or in --file. \
+         To mark a finding as a true positive, pass --true-positive in place of --reason."
+    );
+}
+
+#[test]
+fn test_edit_true_positive_on_an_exemption_sends_a_null_exemption() {
+    let input = EditInput::from_args(&EditDecisionArgs { true_positive: true, ..edit_args() }).unwrap();
+    assert!(input.needs_current());
+    let body = input.into_body(Some(&decision())).unwrap();
+    assert_eq!(
+        body,
+        json!({
+            "rule": rule_json(),
+            "exemption": null,
+            "modification": { "verdict": "TRUE_POSITIVE" },
+            "note": "Staging only",
+            "updatedAt": "2026-11-02T00:00:00.000Z"
+        })
+    );
+}
+
+#[test]
+fn test_edit_note_on_a_true_positive_keeps_it_a_true_positive() {
+    let input = EditInput::from_args(&EditDecisionArgs { note: Some("Owner told".into()), ..edit_args() }).unwrap();
+    let body = input.into_body(Some(&true_positive())).unwrap();
+    assert_eq!(
+        body,
+        json!({
+            "rule": one_finding_rule(),
+            "exemption": null,
+            "modification": { "verdict": "TRUE_POSITIVE" },
+            "note": "Owner told",
+            "updatedAt": "2026-11-02T00:00:00.000Z"
+        })
+    );
+}
+
+#[test]
+fn test_edit_rule_on_a_true_positive_without_a_note_needs_no_note() {
+    let args = EditDecisionArgs { rule: Some(one_finding_rule().to_string()), ..edit_args() };
+    let body = EditInput::from_args(&args).unwrap().into_body(Some(&true_positive())).unwrap();
+    assert!(body.get("note").is_none(), "{body}");
+    assert_eq!(body["modification"], json!({ "verdict": "TRUE_POSITIVE" }));
+}
+
+#[test]
+fn test_edit_reason_on_a_true_positive_sends_a_null_modification() {
+    let args = EditDecisionArgs {
+        reason: Some("FALSE_POSITIVE".into()),
+        note: Some("Not real".into()),
+        ..edit_args()
+    };
+    let body = EditInput::from_args(&args).unwrap().into_body(Some(&true_positive())).unwrap();
+    assert_eq!(body["exemption"], json!({ "reason": "FALSE_POSITIVE", "untilAt": null }));
+    assert_eq!(body["modification"], json!(null));
+}
+
+#[test]
+fn test_edit_until_on_a_true_positive_needs_a_reason_and_a_note() {
+    let args = EditDecisionArgs { until: Some("2027-01-01T00:00:00Z".into()), ..edit_args() };
+    let err = EditInput::from_args(&args).unwrap().into_body(Some(&true_positive())).unwrap_err().to_string();
+    assert!(err.contains("--reason, --note"), "{err}");
+}
+
+#[test]
+fn test_edit_true_positive_with_rule_note_and_updated_at_needs_no_read() {
+    let args = EditDecisionArgs {
+        rule: Some(one_finding_rule().to_string()),
+        true_positive: true,
+        note: Some("n".into()),
+        updated_at: Some("2026-11-02T00:00:00.000Z".into()),
+        ..edit_args()
+    };
+    let input = EditInput::from_args(&args).unwrap();
+    assert!(!input.needs_current());
+    let body = input.into_body(None).unwrap();
+    assert_eq!(body["exemption"], json!(null));
+    assert_eq!(body["modification"], json!({ "verdict": "TRUE_POSITIVE" }));
+}
+
+#[test]
+fn test_edit_from_true_positive_get_output_needs_no_read() {
+    let mut edited = true_positive_json();
+    edited["note"] = json!("Edited in a file");
+    let path = write_temp_json("edit-from-tp", &edited);
+    let input = EditInput::from_args(&EditDecisionArgs { file: Some(path.to_string_lossy().into()), ..edit_args() }).unwrap();
+    std::fs::remove_file(path).ok();
+    assert!(!input.needs_current());
+    let body = input.into_body(None).unwrap();
+    assert_eq!(
+        body,
+        json!({
+            "rule": one_finding_rule(),
+            "exemption": null,
+            "modification": { "verdict": "TRUE_POSITIVE" },
+            "note": "Edited in a file",
+            "updatedAt": "2026-11-02T00:00:00.000Z"
+        })
+    );
+}
+
+#[test]
+fn test_edit_file_with_only_a_modification_drops_the_current_exemption() {
+    let path = write_temp_json("edit-mod-only", &json!({ "modification": { "verdict": "TRUE_POSITIVE" } }));
+    let input = EditInput::from_args(&EditDecisionArgs { file: Some(path.to_string_lossy().into()), ..edit_args() }).unwrap();
+    std::fs::remove_file(path).ok();
+    let body = input.into_body(Some(&decision())).unwrap();
+    assert_eq!(body["exemption"], json!(null));
+    assert_eq!(body["modification"], json!({ "verdict": "TRUE_POSITIVE" }));
+}
+
+#[test]
+fn test_edit_file_with_only_an_exemption_drops_the_current_true_positive() {
+    let path = write_temp_json(
+        "edit-ex-only",
+        &json!({ "exemption": { "reason": "ACCEPTED_RISK", "untilAt": null }, "note": "Expected" }),
+    );
+    let input = EditInput::from_args(&EditDecisionArgs { file: Some(path.to_string_lossy().into()), ..edit_args() }).unwrap();
+    std::fs::remove_file(path).ok();
+    let body = input.into_body(Some(&true_positive())).unwrap();
+    assert_eq!(body["exemption"], json!({ "reason": "ACCEPTED_RISK", "untilAt": null }));
+    assert_eq!(body["modification"], json!(null));
+}
+
+#[test]
+fn test_explain_true_positive_refusal() {
+    let body = r#"{"errors":[{"code":"TruePositiveNeedsOneFinding","message":"A true positive is on one finding. Make the rule its check and its finding id, with no other condition."}]}"#;
+    let text = explain_error(api_error(400, body), None).to_string();
+    assert!(text.starts_with("HTTP error 400 (TruePositiveNeedsOneFinding): A true positive is on one finding."), "{text}");
 }
 
 // --- errors ---
