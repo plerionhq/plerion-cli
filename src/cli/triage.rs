@@ -9,7 +9,7 @@ use crate::api::endpoints::triage::{
     create_triage_decision, delete_triage_decision, get_triage_decision, list_triage_decisions,
     update_triage_decision, ListTriageDecisionsParams,
 };
-use crate::api::models::triage::{TriageDecision, TriageRule};
+use crate::api::models::triage::TriageDecision;
 use crate::config::Config;
 use crate::error::PlerionError;
 use crate::output::{self, OutputFormat};
@@ -50,11 +50,8 @@ pub enum DecisionsCommands {
     Create(CreateDecisionArgs),
     /// Edit a triage decision.
     ///
-    /// An edit replaces the rule, exemption and note. Anything you do not
-    /// pass is kept as it is now. On a true positive, only the note can
-    /// change; to switch between a true positive and an exemption, or to move
-    /// a true positive to another finding, delete the decision and create a
-    /// new one. The edit is refused if the decision changed
+    /// An edit replaces the rule, exemption, true positive and note. Anything you do not
+    /// pass is kept as it is now. The edit is refused if the decision changed
     /// after the version you send as --updated-at. Without --updated-at (on
     /// the flag or in --file), the CLI reads the decision first and uses its
     /// updatedAt, so a change made by someone else before that read is
@@ -131,8 +128,7 @@ pub struct EditDecisionArgs {
     /// Make the exemption never end
     #[arg(long, conflicts_with = "until")]
     pub clear_until: bool,
-    /// Keep the decision a true positive. Refused on an exemption: delete it
-    /// and create a new decision instead
+    /// Make the decision a true positive. Its rule must be on one finding
     #[arg(long, conflicts_with_all = ["reason", "until", "clear_until"])]
     pub true_positive: bool,
     /// Why the decision was changed
@@ -377,22 +373,21 @@ impl EditInput {
     /// part this edit leaves out.
     pub fn needs_current(&self) -> bool {
         let body = &self.body;
-        let exemption_given = (self.reason.is_some() && !matches!(self.until, UntilChange::Keep))
-            || is_set(body, "exemption");
-        // A true positive edit reads the decision to check it is a true positive now.
-        self.true_positive
+        let parts_given = self.true_positive
+            || (self.reason.is_some() && !matches!(self.until, UntilChange::Keep))
+            || is_set(body, "exemption")
             || is_set(body, "modification")
-            || self.updated_at.is_none()
+            || (body.contains_key("exemption") && body.contains_key("modification"));
+        self.updated_at.is_none()
             || !body.contains_key("rule")
             || !body.contains_key("note")
-            || !exemption_given
+            || !parts_given
     }
 
     /// The PUT body: this edit on top of `current`, the decision as read now.
     pub fn into_body(self, current: Option<&TriageDecision>) -> anyhow::Result<Value> {
         let changes_exemption = self.changes_exemption();
         let mut body = self.body;
-        let new_rule = body.get("rule").cloned();
         let current_value = current.map(serde_json::to_value).transpose()?;
         let from_current = |key: &str| current_value.as_ref().and_then(|c| c.get(key)).cloned();
 
@@ -406,35 +401,35 @@ impl EditInput {
                 body.insert("note".into(), note);
             }
         }
+        // An edit replaces both parts, and the API refuses a true positive
+        // with an exemption, so setting one part sends the other as null.
+        let current_part = |key: &str| from_current(key).unwrap_or(Value::Null);
         let file_exemption = body.remove("exemption");
         let file_modification = body.remove("modification");
-        // The kind this edit asks for: true positive (true), exemption (false), or keep (None).
-        let wants_true_positive = if self.true_positive {
-            Some(true)
+        let (exemption, modification) = if self.true_positive {
+            (Value::Null, true_positive())
         } else if changes_exemption {
-            Some(false)
-        } else if file_modification.as_ref().is_some_and(|m| !m.is_null()) {
-            Some(true)
-        } else if file_exemption.as_ref().is_some_and(|e| !e.is_null()) {
-            Some(false)
-        } else {
-            None
-        };
-        if let Some(current) = current {
-            refuse_true_positive_change(current, wants_true_positive, new_rule.as_ref())?;
-        }
-        let is_true_positive = wants_true_positive
-            .or(current.map(|c| c.modification.is_some()))
-            .unwrap_or(false);
-        if is_true_positive {
-            body.insert("exemption".into(), file_exemption.map_or(Value::Null, complete_exemption));
-            body.insert("modification".into(), true_positive());
-        } else {
             let base = file_exemption
                 .filter(|e| !e.is_null())
                 .or_else(|| from_current("exemption").filter(|e| !e.is_null()));
-            body.insert("exemption".into(), merge_exemption(base, self.reason.as_ref(), self.until));
-        }
+            (merge_exemption(base, self.reason.as_ref(), self.until), Value::Null)
+        } else {
+            match (file_exemption, file_modification) {
+                (None, None) => (current_part("exemption"), current_part("modification")),
+                (Some(e), None) => {
+                    let m = if e.is_null() { current_part("modification") } else { Value::Null };
+                    (e, m)
+                }
+                (None, Some(m)) => {
+                    let e = if m.is_null() { current_part("exemption") } else { Value::Null };
+                    (e, m)
+                }
+                (Some(e), Some(m)) => (e, m),
+            }
+        };
+        let is_true_positive = !modification.is_null();
+        body.insert("exemption".into(), complete_exemption(exemption));
+        body.insert("modification".into(), modification);
 
         let updated_at = self.updated_at.or_else(|| current.and_then(|c| c.updated_at.clone()));
         let Some(updated_at) = updated_at else {
@@ -457,38 +452,6 @@ impl EditInput {
         }
         Ok(Value::Object(body))
     }
-}
-
-const TRUE_POSITIVE_EDIT_ADVICE: &str = "Delete this decision and create a new one to change \
-    between a true positive and an exemption, or to move a true positive to another finding.";
-
-/// Refuses what the API refuses: an edit between a true positive and an
-/// exemption, or a new rule on a true positive. Only a true positive's note
-/// may change.
-fn refuse_true_positive_change(
-    current: &TriageDecision,
-    wants_true_positive: Option<bool>,
-    new_rule: Option<&Value>,
-) -> anyhow::Result<()> {
-    let is_true_positive = current.modification.is_some();
-    let problem = match (is_true_positive, wants_true_positive) {
-        (false, Some(true)) => "This decision is an exemption, so it cannot become a true positive.",
-        (true, Some(false)) => "This decision is a true positive, so it cannot become an exemption.",
-        (true, _) if new_rule.is_some_and(|r| !same_rule(r, current.rule.as_ref())) => {
-            "This decision is a true positive, so its rule cannot change."
-        }
-        _ => return Ok(()),
-    };
-    anyhow::bail!("{problem} {TRUE_POSITIVE_EDIT_ADVICE}")
-}
-
-/// Whether a rule from an edit is the decision's rule, compared in the shape
-/// the CLI reads rules in.
-fn same_rule(new_rule: &Value, current: Option<&TriageRule>) -> bool {
-    let normalised = serde_json::from_value::<TriageRule>(new_rule.clone())
-        .ok()
-        .and_then(|r| serde_json::to_value(r).ok());
-    normalised.is_some() && normalised == current.and_then(|r| serde_json::to_value(r).ok())
 }
 
 #[derive(Deserialize)]
