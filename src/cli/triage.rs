@@ -429,7 +429,12 @@ impl EditInput {
         };
         let is_true_positive = !modification.is_null();
         body.insert("exemption".into(), complete_exemption(exemption));
-        body.insert("modification".into(), modification);
+        // The API before true positives refuses a modification field, so a
+        // null one goes only to clear the true positive the decision has now.
+        let was_true_positive = current.is_some_and(|c| c.modification.is_some());
+        if is_true_positive || was_true_positive {
+            body.insert("modification".into(), modification);
+        }
 
         let updated_at = self.updated_at.or_else(|| current.and_then(|c| c.updated_at.clone()));
         let Some(updated_at) = updated_at else {

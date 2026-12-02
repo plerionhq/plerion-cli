@@ -1954,7 +1954,6 @@ async fn test_cli_triage_decisions_edit_reads_first_and_sends_its_updated_at() {
         .match_body(mockito::Matcher::Json(serde_json::json!({
             "rule": current["rule"],
             "exemption": { "reason": "FALSE_POSITIVE", "untilAt": null },
-            "modification": null,
             "note": "Renewed",
             "updatedAt": "2026-11-02T00:00:00.000Z"
         })))

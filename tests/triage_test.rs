@@ -364,7 +364,6 @@ fn test_edit_note_only_reads_the_current_decision_and_keeps_the_rest() {
         json!({
             "rule": rule_json(),
             "exemption": { "reason": "ACCEPTED_RISK", "untilAt": "2027-01-01T00:00:00.000Z" },
-            "modification": null,
             "note": "Renewed",
             "updatedAt": "2026-11-02T00:00:00.000Z"
         })
@@ -427,7 +426,6 @@ fn test_edit_from_get_output_uses_its_updated_at_and_drops_subject_kind() {
         json!({
             "rule": rule_json(),
             "exemption": { "reason": "ACCEPTED_RISK", "untilAt": "2027-01-01T00:00:00.000Z" },
-            "modification": null,
             "note": "Edited in a file",
             "updatedAt": "2026-11-02T00:00:00.000Z"
         })
@@ -699,6 +697,27 @@ fn test_edit_file_with_only_an_exemption_drops_the_current_true_positive() {
     let body = input.into_body(Some(&true_positive())).unwrap();
     assert_eq!(body["exemption"], json!({ "reason": "ACCEPTED_RISK", "untilAt": null }));
     assert_eq!(body["modification"], json!(null));
+}
+
+#[test]
+fn test_edit_of_an_exemption_sends_no_modification() {
+    // Today's API refuses a modification field, so an exemption edit leaves it out.
+    let mut saved = decision_json();
+    saved["modification"] = json!(null);
+    let path = write_temp_json("edit-ex-null-mod", &saved);
+    let input = EditInput::from_args(&EditDecisionArgs {
+        file: Some(path.to_string_lossy().into()),
+        reason: Some("FALSE_POSITIVE".into()),
+        ..edit_args()
+    })
+    .unwrap();
+    std::fs::remove_file(path).ok();
+    let body = input.into_body(Some(&decision())).unwrap();
+    assert!(body.get("modification").is_none(), "{body}");
+
+    let input = EditInput::from_args(&EditDecisionArgs { clear_until: true, ..edit_args() }).unwrap();
+    let body = input.into_body(Some(&decision())).unwrap();
+    assert!(body.get("modification").is_none(), "{body}");
 }
 
 #[test]
