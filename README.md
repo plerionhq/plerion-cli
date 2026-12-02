@@ -186,7 +186,7 @@ plerion --profile prod findings list
 | `triage decisions list` | Triage decisions (`--per-page` up to 500, `--cursor`, `--all`) |
 | `triage decisions get/delete <id>` | One triage decision and its rule, or delete it |
 | `triage decisions create` | Create a decision (`--subject-kind`, `--rule <json>`, `--reason`, `--until`, `--note`, `--true-positive`, or `--file`) |
-| `triage decisions edit <id>` | Edit a decision; flags you leave out keep their value, `--true-positive` makes it a true positive, and `--updated-at` guards against overwriting a newer change |
+| `triage decisions edit <id>` | Edit a decision; flags you leave out keep their value, a true positive's note is the only part that changes, and `--updated-at` guards against overwriting a newer change |
 | `risks list` | Security risks (supports `--all`) |
 | `risks get <id> [--fields <list>]` | One risk by ID |
 | `workload-scans request --integration-id <id> (--asset-id <id> \| --resource-type <type> --resource-region <region> --resource-id <id>)` | Scan one EC2 instance or AMI now |

@@ -1954,7 +1954,6 @@ async fn test_cli_triage_decisions_edit_reads_first_and_sends_its_updated_at() {
         .match_body(mockito::Matcher::Json(serde_json::json!({
             "rule": current["rule"],
             "exemption": { "reason": "FALSE_POSITIVE", "untilAt": null },
-            "modification": null,
             "note": "Renewed",
             "updatedAt": "2026-11-02T00:00:00.000Z"
         })))
@@ -2091,10 +2090,30 @@ fn test_cli_triage_decisions_edit_rejects_true_positive_with_exemption_flags() {
 }
 
 #[tokio::test]
-async fn test_cli_triage_decisions_edit_true_positive_on_an_exemption() {
+async fn test_cli_triage_decisions_edit_true_positive_on_an_exemption_is_refused_locally() {
     let mut server = Server::new_async().await;
     let path = format!("/v1/tenant/triage/decisions/{TD_ID}");
-    let current = triage_decision_json("Staging only", "2026-11-02T00:00:00.000Z");
+    let read = server
+        .mock("GET", path.as_str())
+        .with_status(200)
+        .with_body(serde_json::json!({ "data": triage_decision_json("Staging only", "2026-11-02T00:00:00.000Z") }).to_string())
+        .create_async()
+        .await;
+    let write = server.mock("PUT", path.as_str()).expect(0).create_async().await;
+
+    let output = run_plerion(&["triage", "decisions", "edit", TD_ID, "--true-positive"], "key", &server.url());
+    read.assert_async().await;
+    write.assert_async().await;
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Delete this decision and create a new one"), "stderr: {stderr}");
+}
+
+#[tokio::test]
+async fn test_cli_triage_decisions_edit_note_on_a_true_positive() {
+    let mut server = Server::new_async().await;
+    let path = format!("/v1/tenant/triage/decisions/{TD_ID}");
+    let current = triage_true_positive_json();
     let read = server
         .mock("GET", path.as_str())
         .with_status(200)
@@ -2107,19 +2126,18 @@ async fn test_cli_triage_decisions_edit_true_positive_on_an_exemption() {
             "rule": current["rule"],
             "exemption": null,
             "modification": { "verdict": "TRUE_POSITIVE" },
-            "note": "Staging only",
+            "note": "Owner told",
             "updatedAt": "2026-11-02T00:00:00.000Z"
         })))
         .with_status(200)
-        .with_body(serde_json::json!({ "data": triage_true_positive_json(), "meta": { "isApplyQueued": true } }).to_string())
+        .with_body(serde_json::json!({ "data": triage_true_positive_json(), "meta": { "isApplyQueued": false } }).to_string())
         .create_async()
         .await;
 
-    let output = run_plerion(&["triage", "decisions", "edit", TD_ID, "--true-positive"], "key", &server.url());
+    let output = run_plerion(&["triage", "decisions", "edit", TD_ID, "--note", "Owner told"], "key", &server.url());
     read.assert_async().await;
     write.assert_async().await;
     assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
-    assert!(String::from_utf8(output.stdout).unwrap().contains("marked_true_positive"));
 }
 
 #[test]

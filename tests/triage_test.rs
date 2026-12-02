@@ -364,7 +364,6 @@ fn test_edit_note_only_reads_the_current_decision_and_keeps_the_rest() {
         json!({
             "rule": rule_json(),
             "exemption": { "reason": "ACCEPTED_RISK", "untilAt": "2027-01-01T00:00:00.000Z" },
-            "modification": null,
             "note": "Renewed",
             "updatedAt": "2026-11-02T00:00:00.000Z"
         })
@@ -427,7 +426,6 @@ fn test_edit_from_get_output_uses_its_updated_at_and_drops_subject_kind() {
         json!({
             "rule": rule_json(),
             "exemption": { "reason": "ACCEPTED_RISK", "untilAt": "2027-01-01T00:00:00.000Z" },
-            "modification": null,
             "note": "Edited in a file",
             "updatedAt": "2026-11-02T00:00:00.000Z"
         })
@@ -581,21 +579,51 @@ fn test_create_without_a_reason_names_the_true_positive_flag() {
     );
 }
 
+const SWITCH_ADVICE: &str = "Delete this decision and create a new one to change between a true \
+    positive and an exemption, or to move a true positive to another finding.";
+
+fn edit_error(args: EditDecisionArgs, current: &TriageDecision) -> String {
+    EditInput::from_args(&args).unwrap().into_body(Some(current)).unwrap_err().to_string()
+}
+
 #[test]
-fn test_edit_true_positive_on_an_exemption_sends_a_null_exemption() {
-    let input = EditInput::from_args(&EditDecisionArgs { true_positive: true, ..edit_args() }).unwrap();
+fn test_edit_true_positive_on_an_exemption_is_refused() {
+    let err = edit_error(EditDecisionArgs { true_positive: true, ..edit_args() }, &decision());
+    assert_eq!(err, format!("This decision is an exemption, so it cannot become a true positive. {SWITCH_ADVICE}"));
+}
+
+#[test]
+fn test_edit_exemption_flags_on_a_true_positive_are_refused() {
+    for args in [
+        EditDecisionArgs { reason: Some("FALSE_POSITIVE".into()), note: Some("n".into()), ..edit_args() },
+        EditDecisionArgs { until: Some("2027-01-01T00:00:00Z".into()), ..edit_args() },
+        EditDecisionArgs { clear_until: true, ..edit_args() },
+    ] {
+        let err = edit_error(args, &true_positive());
+        assert_eq!(err, format!("This decision is a true positive, so it cannot become an exemption. {SWITCH_ADVICE}"));
+    }
+}
+
+#[test]
+fn test_edit_new_rule_on_a_true_positive_is_refused() {
+    let err = edit_error(EditDecisionArgs { rule: Some(rule_json().to_string()), ..edit_args() }, &true_positive());
+    assert_eq!(err, format!("This decision is a true positive, so its rule cannot change. {SWITCH_ADVICE}"));
+}
+
+#[test]
+fn test_edit_file_that_switches_kind_is_refused() {
+    let path = write_temp_json("edit-file-to-tp", &true_positive_json());
+    let input = EditInput::from_args(&EditDecisionArgs { file: Some(path.to_string_lossy().into()), ..edit_args() }).unwrap();
+    std::fs::remove_file(path).ok();
     assert!(input.needs_current());
-    let body = input.into_body(Some(&decision())).unwrap();
-    assert_eq!(
-        body,
-        json!({
-            "rule": rule_json(),
-            "exemption": null,
-            "modification": { "verdict": "TRUE_POSITIVE" },
-            "note": "Staging only",
-            "updatedAt": "2026-11-02T00:00:00.000Z"
-        })
-    );
+    let err = input.into_body(Some(&decision())).unwrap_err().to_string();
+    assert!(err.starts_with("This decision is an exemption"), "{err}");
+
+    let path = write_temp_json("edit-file-to-exemption", &decision_json());
+    let input = EditInput::from_args(&EditDecisionArgs { file: Some(path.to_string_lossy().into()), ..edit_args() }).unwrap();
+    std::fs::remove_file(path).ok();
+    let err = input.into_body(Some(&true_positive())).unwrap_err().to_string();
+    assert!(err.starts_with("This decision is a true positive, so it cannot become an exemption"), "{err}");
 }
 
 #[test]
@@ -615,7 +643,23 @@ fn test_edit_note_on_a_true_positive_keeps_it_a_true_positive() {
 }
 
 #[test]
-fn test_edit_rule_on_a_true_positive_without_a_note_needs_no_note() {
+fn test_edit_true_positive_flag_on_a_true_positive_is_allowed() {
+    let args = EditDecisionArgs {
+        true_positive: true,
+        note: Some("n".into()),
+        updated_at: Some("2026-11-02T00:00:00.000Z".into()),
+        ..edit_args()
+    };
+    let input = EditInput::from_args(&args).unwrap();
+    assert!(input.needs_current(), "the CLI reads the decision to check its kind");
+    let body = input.into_body(Some(&true_positive())).unwrap();
+    assert_eq!(body["modification"], json!({ "verdict": "TRUE_POSITIVE" }));
+    assert_eq!(body["exemption"], json!(null));
+    assert_eq!(body["note"], "n");
+}
+
+#[test]
+fn test_edit_same_rule_on_a_true_positive_needs_no_note() {
     let args = EditDecisionArgs { rule: Some(one_finding_rule().to_string()), ..edit_args() };
     let body = EditInput::from_args(&args).unwrap().into_body(Some(&true_positive())).unwrap();
     assert!(body.get("note").is_none(), "{body}");
@@ -623,49 +667,14 @@ fn test_edit_rule_on_a_true_positive_without_a_note_needs_no_note() {
 }
 
 #[test]
-fn test_edit_reason_on_a_true_positive_sends_a_null_modification() {
-    let args = EditDecisionArgs {
-        reason: Some("FALSE_POSITIVE".into()),
-        note: Some("Not real".into()),
-        ..edit_args()
-    };
-    let body = EditInput::from_args(&args).unwrap().into_body(Some(&true_positive())).unwrap();
-    assert_eq!(body["exemption"], json!({ "reason": "FALSE_POSITIVE", "untilAt": null }));
-    assert_eq!(body["modification"], json!(null));
-}
-
-#[test]
-fn test_edit_until_on_a_true_positive_needs_a_reason_and_a_note() {
-    let args = EditDecisionArgs { until: Some("2027-01-01T00:00:00Z".into()), ..edit_args() };
-    let err = EditInput::from_args(&args).unwrap().into_body(Some(&true_positive())).unwrap_err().to_string();
-    assert!(err.contains("--reason, --note"), "{err}");
-}
-
-#[test]
-fn test_edit_true_positive_with_rule_note_and_updated_at_needs_no_read() {
-    let args = EditDecisionArgs {
-        rule: Some(one_finding_rule().to_string()),
-        true_positive: true,
-        note: Some("n".into()),
-        updated_at: Some("2026-11-02T00:00:00.000Z".into()),
-        ..edit_args()
-    };
-    let input = EditInput::from_args(&args).unwrap();
-    assert!(!input.needs_current());
-    let body = input.into_body(None).unwrap();
-    assert_eq!(body["exemption"], json!(null));
-    assert_eq!(body["modification"], json!({ "verdict": "TRUE_POSITIVE" }));
-}
-
-#[test]
-fn test_edit_from_true_positive_get_output_needs_no_read() {
+fn test_edit_from_true_positive_get_output_reads_the_decision_and_keeps_it() {
     let mut edited = true_positive_json();
     edited["note"] = json!("Edited in a file");
     let path = write_temp_json("edit-from-tp", &edited);
     let input = EditInput::from_args(&EditDecisionArgs { file: Some(path.to_string_lossy().into()), ..edit_args() }).unwrap();
     std::fs::remove_file(path).ok();
-    assert!(!input.needs_current());
-    let body = input.into_body(None).unwrap();
+    assert!(input.needs_current());
+    let body = input.into_body(Some(&true_positive())).unwrap();
     assert_eq!(
         body,
         json!({
@@ -679,26 +688,10 @@ fn test_edit_from_true_positive_get_output_needs_no_read() {
 }
 
 #[test]
-fn test_edit_file_with_only_a_modification_drops_the_current_exemption() {
-    let path = write_temp_json("edit-mod-only", &json!({ "modification": { "verdict": "TRUE_POSITIVE" } }));
-    let input = EditInput::from_args(&EditDecisionArgs { file: Some(path.to_string_lossy().into()), ..edit_args() }).unwrap();
-    std::fs::remove_file(path).ok();
-    let body = input.into_body(Some(&decision())).unwrap();
-    assert_eq!(body["exemption"], json!(null));
-    assert_eq!(body["modification"], json!({ "verdict": "TRUE_POSITIVE" }));
-}
-
-#[test]
-fn test_edit_file_with_only_an_exemption_drops_the_current_true_positive() {
-    let path = write_temp_json(
-        "edit-ex-only",
-        &json!({ "exemption": { "reason": "ACCEPTED_RISK", "untilAt": null }, "note": "Expected" }),
-    );
-    let input = EditInput::from_args(&EditDecisionArgs { file: Some(path.to_string_lossy().into()), ..edit_args() }).unwrap();
-    std::fs::remove_file(path).ok();
-    let body = input.into_body(Some(&true_positive())).unwrap();
-    assert_eq!(body["exemption"], json!({ "reason": "ACCEPTED_RISK", "untilAt": null }));
-    assert_eq!(body["modification"], json!(null));
+fn test_edit_of_an_exemption_sends_no_modification() {
+    let args = EditDecisionArgs { reason: Some("FALSE_POSITIVE".into()), ..edit_args() };
+    let body = EditInput::from_args(&args).unwrap().into_body(Some(&decision())).unwrap();
+    assert!(body.get("modification").is_none(), "{body}");
 }
 
 #[test]
