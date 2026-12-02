@@ -702,6 +702,23 @@ fn test_edit_file_with_only_an_exemption_drops_the_current_true_positive() {
 }
 
 #[test]
+fn test_decided_at_is_kept_in_json_output() {
+    let mut d = true_positive_json();
+    d["decidedAt"] = json!("2026-11-02T00:00:00.000Z");
+    let decision: TriageDecision = serde_json::from_value(d).unwrap();
+    assert_eq!(serde_json::to_value(&decision).unwrap()["decidedAt"], "2026-11-02T00:00:00.000Z");
+    assert_eq!(TriageDecision::headers().len(), decision.row().len());
+}
+
+#[test]
+fn test_parse_body_drops_decided_at() {
+    let mut d = decision_json();
+    d["decidedAt"] = json!("2026-11-02T00:00:00.000Z");
+    let body = parse_body(&d.to_string(), "f.json").unwrap();
+    assert!(body.get("decidedAt").is_none());
+}
+
+#[test]
 fn test_explain_true_positive_refusal() {
     let body = r#"{"errors":[{"code":"TruePositiveNeedsOneFinding","message":"A true positive is on one finding. Make the rule its check and its finding id, with no other condition."}]}"#;
     let text = explain_error(api_error(400, body), None).to_string();

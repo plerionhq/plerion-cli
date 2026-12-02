@@ -22,6 +22,8 @@ pub struct TriageDecision {
     pub created_at: Option<String>,
     pub updated_by: Option<String>,
     pub updated_at: Option<String>,
+    /// When the decision was decided. Null on a decision saved before this was kept.
+    pub decided_at: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

@@ -143,7 +143,7 @@ pub struct EditDecisionArgs {
 /// Fields the server sets. They appear in `get` output and are dropped from
 /// --file so that output can be edited and sent back.
 const SERVER_FIELDS: &[&str] = &[
-    "id", "status", "isInForce", "outcome", "createdBy", "createdAt", "updatedBy",
+    "id", "status", "isInForce", "outcome", "createdBy", "createdAt", "updatedBy", "decidedAt",
 ];
 
 /// Reads a JSON object from a file, or stdin when `path` is `-`.
