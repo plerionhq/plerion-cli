@@ -22,7 +22,8 @@ pub struct TriageArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum TriageCommands {
-    /// Triage decisions: rules that exempt matching findings or vulnerabilities
+    /// Triage decisions: rules that exempt matching findings or vulnerabilities,
+    /// or mark one finding as a true positive
     Decisions(DecisionsArgs),
 }
 
@@ -43,13 +44,13 @@ pub enum DecisionsCommands {
     },
     /// Create a triage decision.
     ///
-    /// A decision needs a subject kind, a rule, an exemption reason and a
-    /// note. Pass them as flags, in a JSON file with --file, or both; flags
-    /// win over the file.
+    /// A decision needs a subject kind, a rule, and either an exemption
+    /// reason and a note, or --true-positive. Pass them as flags, in a JSON
+    /// file with --file, or both; flags win over the file.
     Create(CreateDecisionArgs),
     /// Edit a triage decision.
     ///
-    /// An edit replaces the rule, exemption and note. Anything you do not
+    /// An edit replaces the rule, exemption, true positive and note. Anything you do not
     /// pass is kept as it is now. The edit is refused if the decision changed
     /// after the version you send as --updated-at. Without --updated-at (on
     /// the flag or in --file), the CLI reads the decision first and uses its
@@ -81,7 +82,7 @@ const REASONS: [&str; 3] = ["FALSE_POSITIVE", "COMPENSATING_CONTROL", "ACCEPTED_
 
 #[derive(Args, Debug)]
 pub struct CreateDecisionArgs {
-    /// JSON file holding subjectKind, rule, exemption and note, or - for stdin.
+    /// JSON file holding subjectKind, rule, exemption, modification and note, or - for stdin.
     /// The output of `get --output json` works; fields the server sets are dropped.
     #[arg(long, value_name = "PATH")]
     pub file: Option<String>,
@@ -97,16 +98,20 @@ pub struct CreateDecisionArgs {
     /// When the exemption ends (ISO 8601 date-time); without it, it never ends
     #[arg(long, value_name = "DATE_TIME")]
     pub until: Option<String>,
-    /// Why the decision was made
+    /// Why the decision was made. Optional for a true positive
     #[arg(long)]
     pub note: Option<String>,
+    /// Mark one finding as a true positive instead of exempting it. The rule
+    /// must name the finding's check and the finding
+    #[arg(long, conflicts_with_all = ["reason", "until"])]
+    pub true_positive: bool,
 }
 
 #[derive(Args, Debug)]
 pub struct EditDecisionArgs {
     /// Decision ID
     pub id: String,
-    /// JSON file holding any of rule, exemption, note and updatedAt, or - for
+    /// JSON file holding any of rule, exemption, modification, note and updatedAt, or - for
     /// stdin. The output of `get --output json` works; fields the server sets
     /// are dropped.
     #[arg(long, value_name = "PATH")]
@@ -123,6 +128,9 @@ pub struct EditDecisionArgs {
     /// Make the exemption never end
     #[arg(long, conflicts_with = "until")]
     pub clear_until: bool,
+    /// Make the decision a true positive. Its rule must be on one finding
+    #[arg(long, conflicts_with_all = ["reason", "until", "clear_until"])]
+    pub true_positive: bool,
     /// Why the decision was changed
     #[arg(long)]
     pub note: Option<String>,
@@ -135,7 +143,7 @@ pub struct EditDecisionArgs {
 /// Fields the server sets. They appear in `get` output and are dropped from
 /// --file so that output can be edited and sent back.
 const SERVER_FIELDS: &[&str] = &[
-    "id", "status", "isInForce", "outcome", "createdBy", "createdAt", "updatedBy",
+    "id", "status", "isInForce", "outcome", "createdBy", "createdAt", "updatedBy", "decidedAt",
 ];
 
 /// Reads a JSON object from a file, or stdin when `path` is `-`.
@@ -223,6 +231,23 @@ enum UntilChange {
     Clear,
 }
 
+/// The modification of a true positive.
+fn true_positive() -> Value {
+    serde_json::json!({ "verdict": "TRUE_POSITIVE" })
+}
+
+fn is_set(body: &Map<String, Value>, key: &str) -> bool {
+    body.get(key).is_some_and(|v| !v.is_null())
+}
+
+/// Adds untilAt to an exemption that has a value, and leaves null as it is.
+fn complete_exemption(exemption: Value) -> Value {
+    if exemption.is_null() {
+        return exemption;
+    }
+    merge_exemption(Some(exemption), None, UntilChange::Keep)
+}
+
 fn has_text(body: &Map<String, Value>, key: &str) -> bool {
     body.get(key).and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty())
 }
@@ -251,20 +276,36 @@ pub fn create_body(a: &CreateDecisionArgs) -> anyhow::Result<Value> {
     if let Some(note) = &a.note {
         body.insert("note".into(), Value::String(note.clone()));
     }
-    let until = a.until.clone().map_or(UntilChange::Keep, UntilChange::Set);
-    if a.reason.is_some() || a.until.is_some() || body.contains_key("exemption") {
+    // A flag wins over the other part in the file.
+    if a.true_positive {
+        body.remove("exemption");
+        body.insert("modification".into(), true_positive());
+    } else if a.reason.is_some() || a.until.is_some() {
+        body.remove("modification");
+        let until = a.until.clone().map_or(UntilChange::Keep, UntilChange::Set);
         let base = body.remove("exemption");
         body.insert("exemption".into(), merge_exemption(base, a.reason.as_ref(), until));
+    } else if let Some(exemption) = body.remove("exemption").filter(|e| !e.is_null()) {
+        body.insert("exemption".into(), complete_exemption(exemption));
+    }
+    if body.get("modification").is_some_and(Value::is_null) {
+        body.remove("modification");
     }
 
     let mut missing = Vec::new();
     if !has_text(&body, "subjectKind") { missing.push("--subject-kind"); }
     if !body.get("rule").is_some_and(Value::is_object) { missing.push("--rule"); }
-    if !has_reason(&body) { missing.push("--reason"); }
-    if !has_text(&body, "note") { missing.push("--note"); }
+    let needs_reason = !is_set(&body, "modification") && !has_reason(&body);
+    if needs_reason { missing.push("--reason"); }
+    if !is_set(&body, "modification") && !has_text(&body, "note") { missing.push("--note"); }
     if !missing.is_empty() {
+        let hint = if needs_reason {
+            " To mark a finding as a true positive, pass --true-positive in place of --reason."
+        } else {
+            ""
+        };
         anyhow::bail!(
-            "A decision needs {}. Pass them as flags or in --file.",
+            "A decision needs {}. Pass them as flags or in --file.{hint}",
             missing.join(", ")
         );
     }
@@ -282,6 +323,7 @@ pub struct EditInput {
     updated_at: Option<String>,
     reason: Option<String>,
     until: UntilChange,
+    true_positive: bool,
 }
 
 impl EditInput {
@@ -304,11 +346,14 @@ impl EditInput {
             (None, true) => UntilChange::Clear,
             (None, false) => UntilChange::Keep,
         };
-        let changes_nothing = body.is_empty() && a.reason.is_none() && matches!(until, UntilChange::Keep);
+        let changes_nothing = body.is_empty()
+            && a.reason.is_none()
+            && matches!(until, UntilChange::Keep)
+            && !a.true_positive;
         if changes_nothing {
             anyhow::bail!(
                 "Nothing to change. Pass at least one of --rule, --reason, --until, \
-                 --clear-until, --note or --file."
+                 --clear-until, --true-positive, --note or --file."
             );
         }
         Ok(Self {
@@ -316,22 +361,32 @@ impl EditInput {
             updated_at: a.updated_at.clone().or(file_updated_at),
             reason: a.reason.clone(),
             until,
+            true_positive: a.true_positive,
         })
+    }
+
+    fn changes_exemption(&self) -> bool {
+        self.reason.is_some() || !matches!(self.until, UntilChange::Keep)
     }
 
     /// Whether the current decision must be read to fill in the version or a
     /// part this edit leaves out.
     pub fn needs_current(&self) -> bool {
-        let exemption_given = self.body.contains_key("exemption")
-            || (self.reason.is_some() && !matches!(self.until, UntilChange::Keep));
+        let body = &self.body;
+        let parts_given = self.true_positive
+            || (self.reason.is_some() && !matches!(self.until, UntilChange::Keep))
+            || is_set(body, "exemption")
+            || is_set(body, "modification")
+            || (body.contains_key("exemption") && body.contains_key("modification"));
         self.updated_at.is_none()
-            || !self.body.contains_key("rule")
-            || !self.body.contains_key("note")
-            || !exemption_given
+            || !body.contains_key("rule")
+            || !body.contains_key("note")
+            || !parts_given
     }
 
     /// The PUT body: this edit on top of `current`, the decision as read now.
     pub fn into_body(self, current: Option<&TriageDecision>) -> anyhow::Result<Value> {
+        let changes_exemption = self.changes_exemption();
         let mut body = self.body;
         let current_value = current.map(serde_json::to_value).transpose()?;
         let from_current = |key: &str| current_value.as_ref().and_then(|c| c.get(key)).cloned();
@@ -346,8 +401,40 @@ impl EditInput {
                 body.insert("note".into(), note);
             }
         }
-        let base = body.remove("exemption").or_else(|| from_current("exemption").filter(|e| !e.is_null()));
-        body.insert("exemption".into(), merge_exemption(base, self.reason.as_ref(), self.until));
+        // An edit replaces both parts, and the API refuses a true positive
+        // with an exemption, so setting one part sends the other as null.
+        let current_part = |key: &str| from_current(key).unwrap_or(Value::Null);
+        let file_exemption = body.remove("exemption");
+        let file_modification = body.remove("modification");
+        let (exemption, modification) = if self.true_positive {
+            (Value::Null, true_positive())
+        } else if changes_exemption {
+            let base = file_exemption
+                .filter(|e| !e.is_null())
+                .or_else(|| from_current("exemption").filter(|e| !e.is_null()));
+            (merge_exemption(base, self.reason.as_ref(), self.until), Value::Null)
+        } else {
+            match (file_exemption, file_modification) {
+                (None, None) => (current_part("exemption"), current_part("modification")),
+                (Some(e), None) => {
+                    let m = if e.is_null() { current_part("modification") } else { Value::Null };
+                    (e, m)
+                }
+                (None, Some(m)) => {
+                    let e = if m.is_null() { current_part("exemption") } else { Value::Null };
+                    (e, m)
+                }
+                (Some(e), Some(m)) => (e, m),
+            }
+        };
+        let is_true_positive = !modification.is_null();
+        body.insert("exemption".into(), complete_exemption(exemption));
+        // The API before true positives refuses a modification field, so a
+        // null one goes only to clear the true positive the decision has now.
+        let was_true_positive = current.is_some_and(|c| c.modification.is_some());
+        if is_true_positive || was_true_positive {
+            body.insert("modification".into(), modification);
+        }
 
         let updated_at = self.updated_at.or_else(|| current.and_then(|c| c.updated_at.clone()));
         let Some(updated_at) = updated_at else {
@@ -360,8 +447,8 @@ impl EditInput {
         }
         let mut missing = Vec::new();
         if !body.get("rule").is_some_and(Value::is_object) { missing.push("--rule"); }
-        if !has_reason(&body) { missing.push("--reason"); }
-        if !has_text(&body, "note") { missing.push("--note"); }
+        if !is_true_positive && !has_reason(&body) { missing.push("--reason"); }
+        if !is_true_positive && !has_text(&body, "note") { missing.push("--note"); }
         if !missing.is_empty() {
             anyhow::bail!(
                 "The edit needs {}, and the decision as read does not hold them. Pass them as flags or in --file.",
