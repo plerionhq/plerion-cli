@@ -103,6 +103,20 @@ pub struct PagePaginationMeta {
     pub total: Option<u32>,
     pub has_next_page: Option<bool>,
     pub has_previous_page: Option<bool>,
+    /// Set only when the request asked for scan=true.
+    pub scan: Option<ScanMeta>,
+}
+
+/// Progress of a scan-mode list. Pass `cursor` back until `done`.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanMeta {
+    pub cursor: Option<String>,
+    #[serde(default)]
+    pub scanned: u64,
+    pub total: Option<u64>,
+    #[serde(default)]
+    pub done: bool,
 }
 
 impl TableRenderable for Asset {

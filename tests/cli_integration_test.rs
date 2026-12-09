@@ -443,6 +443,113 @@ async fn test_cli_vulnerabilities_list() {
     assert!(stdout.contains("CVE-2024-1234"));
 }
 
+#[tokio::test]
+async fn test_cli_vulnerabilities_scan_follows_the_cursor_until_the_page_fills() {
+    use mockito::Matcher;
+    let mut server = Server::new_async().await;
+    // First call: no matches yet, a cursor to carry on.
+    let first = server
+        .mock("GET", "/v1/tenant/vulnerabilities")
+        .match_query(Matcher::AllOf(vec![
+            Matcher::UrlEncoded("scan".into(), "true".into()),
+            Matcher::UrlEncoded("packageName".into(), "php".into()),
+            Matcher::UrlEncoded("perPage".into(), "2".into()),
+            // No cursor on the first call: scan is the last query parameter.
+            Matcher::Regex("scan=true$".into()),
+        ]))
+        .with_status(200)
+        .with_body(serde_json::json!({
+            "data": [],
+            "meta": { "perPage": 2, "scan": { "cursor": "c1", "scanned": 2000, "total": 4000, "done": false } }
+        }).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let second = server
+        .mock("GET", "/v1/tenant/vulnerabilities")
+        .match_query(Matcher::AllOf(vec![
+            Matcher::UrlEncoded("scan".into(), "true".into()),
+            Matcher::UrlEncoded("cursor".into(), "c1".into()),
+        ]))
+        .with_status(200)
+        .with_body(serde_json::json!({
+            "data": [
+                { "vulnerabilityId": "CVE-2024-0001", "title": "A", "severityLevel": "HIGH" },
+                { "vulnerabilityId": "CVE-2024-0002", "title": "B", "severityLevel": "LOW" }
+            ],
+            "meta": { "perPage": 2, "scan": { "cursor": "c2", "scanned": 900, "done": false } }
+        }).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+
+    let output = run_plerion(
+        &["vulnerabilities", "list", "--package-name", "php", "--scan", "--per-page", "2", "--output", "json"],
+        "test-key",
+        &server.url(),
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(stdout.contains("CVE-2024-0001") && stdout.contains("CVE-2024-0002"));
+    first.assert_async().await;
+    second.assert_async().await;
+}
+
+#[tokio::test]
+async fn test_cli_vulnerabilities_scan_all_stops_when_done() {
+    use mockito::Matcher;
+    let mut server = Server::new_async().await;
+    let first = server
+        .mock("GET", "/v1/tenant/vulnerabilities")
+        .match_query(Matcher::AllOf(vec![
+            Matcher::UrlEncoded("perPage".into(), "1000".into()),
+            // No cursor on the first call: scan is the last query parameter.
+            Matcher::Regex("scan=true$".into()),
+        ]))
+        .with_status(200)
+        .with_body(serde_json::json!({
+            "data": [{ "vulnerabilityId": "CVE-2024-0001", "title": "A", "severityLevel": "HIGH" }],
+            "meta": { "perPage": 1000, "scan": { "cursor": "c1", "scanned": 2000, "done": false } }
+        }).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let last = server
+        .mock("GET", "/v1/tenant/vulnerabilities")
+        .match_query(Matcher::UrlEncoded("cursor".into(), "c1".into()))
+        .with_status(200)
+        .with_body(serde_json::json!({
+            "data": [{ "vulnerabilityId": "CVE-2024-0002", "title": "B", "severityLevel": "LOW" }],
+            "meta": { "perPage": 1000, "scan": { "scanned": 10, "done": true } }
+        }).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+
+    let output = run_plerion(
+        &["vulnerabilities", "list", "--target-name", "nginx", "--scan", "--all", "--output", "json"],
+        "test-key",
+        &server.url(),
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(stdout.contains("CVE-2024-0001") && stdout.contains("CVE-2024-0002"));
+    first.assert_async().await;
+    last.assert_async().await;
+}
+
+#[test]
+fn test_cli_vulnerabilities_scan_conflicts_with_sort() {
+    let output = run_plerion(
+        &["vulnerabilities", "list", "--scan", "--sort-by", "epssScore"],
+        "test-key",
+        "http://127.0.0.1:9",
+    );
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("--sort-by"), "stderr: {stderr}");
+}
+
 // --- compliance-frameworks ---
 
 #[tokio::test]
