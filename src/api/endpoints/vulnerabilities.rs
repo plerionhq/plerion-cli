@@ -32,6 +32,8 @@ pub struct ListVulnerabilitiesParams {
     pub target_name: Option<String>,
     pub target_type: Option<String>,
     pub target_class: Option<String>,
+    pub scan: Option<bool>,
+    pub cursor: Option<String>,
 }
 
 pub async fn list_vulnerabilities(
@@ -68,6 +70,8 @@ pub async fn list_vulnerabilities(
     if let Some(v) = &params.target_name { req = req.query(&[("targetName", v)]); }
     if let Some(v) = &params.target_type { req = req.query(&[("targetType", v)]); }
     if let Some(v) = &params.target_class { req = req.query(&[("targetClass", v)]); }
+    if let Some(v) = params.scan { req = req.query(&[("scan", v)]); }
+    if let Some(v) = &params.cursor { req = req.query(&[("cursor", v)]); }
 
     client.execute(req).await
 }
