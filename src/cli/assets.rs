@@ -34,7 +34,8 @@ pub enum AssetsCommands {
 pub struct ListAssetsArgs {
     #[arg(long)] pub ids: Option<String>,
     #[arg(long)] pub provider: Option<String>,
-    #[arg(long)] pub region: Option<String>,
+    /// Filter by cloud regions, e.g. us-east-1 (comma-separated)
+    #[arg(long)] pub cloud_region: Option<String>,
     #[arg(long)] pub resource_type: Option<String>,
     #[arg(long)] pub service: Option<String>,
     #[arg(long)] pub integration_id: Option<String>,
@@ -87,7 +88,7 @@ pub async fn run(args: &AssetsArgs, config: &Config) -> anyhow::Result<()> {
             let params = ListAssetsParams {
                 ids: a.ids.clone(),
                 providers: super::normalize_providers(a.provider.clone()),
-                regions: a.region.clone(),
+                regions: a.cloud_region.clone(),
                 resource_types: a.resource_type.clone(),
                 services: a.service.clone(),
                 integration_ids: a.integration_id.clone(),

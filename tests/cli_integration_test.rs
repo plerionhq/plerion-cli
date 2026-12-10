@@ -1584,3 +1584,112 @@ fn test_help_does_not_print_the_api_key() {
     assert!(stdout.contains("PLERION_API_KEY"), "{stdout}");
     assert!(!stdout.contains("plerion_tak_secret_value"), "{stdout}");
 }
+
+// --- API region and cloud region filter are separate flags ---
+
+/// Runs a list command with `--region sg1` and checks the request carries no
+/// `regions` filter.
+async fn assert_api_region_sends_no_filter(path: &str, args: &[&str]) {
+    let mut server = Server::new_async().await;
+    let mock = server
+        .mock("GET", path)
+        .match_query(mockito::Matcher::Exact("perPage=50".to_string()))
+        .with_status(200)
+        .with_body(findings_body())
+        .create_async()
+        .await;
+
+    let output = run_plerion(args, "test-key", &server.url());
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    mock.assert_async().await;
+}
+
+/// Runs a list command with `--cloud-region` and checks the request filters
+/// by that cloud region.
+async fn assert_cloud_region_filters(path: &str, args: &[&str]) {
+    let mut server = Server::new_async().await;
+    let mock = server
+        .mock("GET", path)
+        .match_query(mockito::Matcher::UrlEncoded(
+            "regions".to_string(),
+            "us-east-1,ap-southeast-2".to_string(),
+        ))
+        .with_status(200)
+        .with_body(findings_body())
+        .create_async()
+        .await;
+
+    let output = run_plerion(args, "test-key", &server.url());
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    mock.assert_async().await;
+}
+
+#[tokio::test]
+async fn test_cli_api_region_does_not_filter_findings() {
+    assert_api_region_sends_no_filter(
+        "/v1/tenant/findings",
+        &["--region", "sg1", "findings", "list", "--output", "json"],
+    ).await;
+}
+
+#[tokio::test]
+async fn test_cli_api_region_does_not_filter_assets() {
+    assert_api_region_sends_no_filter(
+        "/v1/tenant/assets",
+        &["--region", "sg1", "assets", "list", "--output", "json"],
+    ).await;
+}
+
+#[tokio::test]
+async fn test_cli_api_region_does_not_filter_vulnerabilities() {
+    assert_api_region_sends_no_filter(
+        "/v1/tenant/vulnerabilities",
+        &["--region", "sg1", "vulnerabilities", "list", "--output", "json"],
+    ).await;
+}
+
+#[tokio::test]
+async fn test_cli_findings_list_cloud_region_filter() {
+    assert_cloud_region_filters(
+        "/v1/tenant/findings",
+        &["findings", "list", "--cloud-region", "us-east-1,ap-southeast-2", "--output", "json"],
+    ).await;
+}
+
+#[tokio::test]
+async fn test_cli_assets_list_cloud_region_filter() {
+    assert_cloud_region_filters(
+        "/v1/tenant/assets",
+        &["assets", "list", "--cloud-region", "us-east-1,ap-southeast-2", "--output", "json"],
+    ).await;
+}
+
+#[tokio::test]
+async fn test_cli_vulnerabilities_list_cloud_region_filter() {
+    assert_cloud_region_filters(
+        "/v1/tenant/vulnerabilities",
+        &["vulnerabilities", "list", "--cloud-region", "us-east-1,ap-southeast-2", "--output", "json"],
+    ).await;
+}
+
+#[tokio::test]
+async fn test_cli_cloud_region_filter_keeps_the_api_region() {
+    // A cloud region must not be read as the API region, which is validated
+    // when no endpoint URL is set.
+    let binary = env!("CARGO_BIN_EXE_plerion");
+    let home = tempfile::tempdir().unwrap();
+    let output = Command::new(binary)
+        .args(["findings", "list", "--cloud-region", "us-east-1"])
+        .env("HOME", home.path())
+        .env("PLERION_API_KEY", "test-key")
+        .env("PLERION_REGION", "au")
+        .env_remove("PLERION_ENDPOINT_URL")
+        .env("NO_COLOR", "1")
+        .env("HTTPS_PROXY", "http://127.0.0.1:9")
+        .env("HTTP_PROXY", "http://127.0.0.1:9")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("Invalid region"), "{stderr}");
+    assert!(!stderr.contains("unexpected argument"), "{stderr}");
+}
