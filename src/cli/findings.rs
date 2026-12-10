@@ -37,9 +37,9 @@ pub struct ListFindingsArgs {
     #[arg(long)]
     pub provider: Option<String>,
 
-    /// Filter by regions (comma-separated)
+    /// Filter by cloud regions, e.g. us-east-1 (comma-separated)
     #[arg(long)]
-    pub region: Option<String>,
+    pub cloud_region: Option<String>,
 
     /// Filter by resource types (comma-separated)
     #[arg(long)]
@@ -110,7 +110,7 @@ pub async fn run(args: &FindingsArgs, config: &Config) -> anyhow::Result<()> {
                 severity_levels: list_args.severity.clone(),
                 statuses: list_args.status.clone(),
                 providers: super::normalize_providers(list_args.provider.clone()),
-                regions: list_args.region.clone(),
+                regions: list_args.cloud_region.clone(),
                 resource_types: list_args.resource_type.clone(),
                 detection_ids: list_args.detection_id.clone(),
                 integration_ids: list_args.integration_id.clone(),

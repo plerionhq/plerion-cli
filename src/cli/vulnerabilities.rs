@@ -41,7 +41,8 @@ pub struct ListVulnArgs {
     #[arg(long, value_parser = super::parse_integration_categories)]
     pub integration_category: Option<String>,
     #[arg(long)] pub asset_id: Option<String>,
-    #[arg(long)] pub region: Option<String>,
+    /// Filter by cloud regions, e.g. us-east-1 (comma-separated)
+    #[arg(long)] pub cloud_region: Option<String>,
     /// Sort by field (epssScore puts unscored vulnerabilities last in either order)
     #[arg(long, value_parser = ["hasKev", "hasExploit", "lastObservedAt", "firstObservedAt", "severityLevelValue", "epssScore"])]
     pub sort_by: Option<String>,
@@ -183,7 +184,7 @@ pub async fn run(args: &VulnerabilitiesArgs, config: &Config) -> anyhow::Result<
                 integration_ids: a.integration_id.clone(),
                 integration_categories: a.integration_category.clone(),
                 asset_ids: a.asset_id.clone(),
-                regions: a.region.clone(),
+                regions: a.cloud_region.clone(),
                 sort_by: a.sort_by.clone(),
                 sort_order: a.sort_order.clone(),
                 per_page: Some(a.per_page),

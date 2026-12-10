@@ -210,7 +210,7 @@ plerion --profile prod findings list
 
 Most list commands accept `--per-page <n>` (default 50) and `--sort-by`/`--sort-order`. Run `plerion <command> <subcommand> --help` for all options.
 
-> **Note:** The global `--region` flag selects the API endpoint region. Some commands like `findings list` also have a `--region` flag that filters by cloud resource region (e.g. `us-east-1`). These are independent.
+> **Note:** The global `--region` flag selects the API endpoint region. To filter `findings list`, `assets list` or `vulnerabilities list` by cloud region (e.g. `us-east-1`), use `--cloud-region`.
 
 ## Output formats
 
