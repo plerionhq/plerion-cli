@@ -2,7 +2,7 @@ use crate::api::client::PlerionClient;
 use crate::api::models::findings::FindingsResponse;
 use crate::error::PlerionError;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct ListFindingsParams {
     pub ids: Option<String>,
     pub detection_ids: Option<String>,
@@ -24,6 +24,10 @@ pub struct ListFindingsParams {
     pub sort_order: Option<String>,
     pub per_page: Option<u32>,
     pub cursor: Option<String>,
+    pub scan: Option<bool>,
+    pub tag_key: Option<String>,
+    pub tag_operator: Option<String>,
+    pub tag_value: Option<String>,
 }
 
 pub async fn list_findings(
@@ -52,6 +56,10 @@ pub async fn list_findings(
     if let Some(v) = &params.sort_order { req = req.query(&[("sortOrder", v)]); }
     if let Some(v) = params.per_page { req = req.query(&[("perPage", v)]); }
     if let Some(v) = &params.cursor { req = req.query(&[("cursor", v)]); }
+    if let Some(v) = params.scan { req = req.query(&[("scan", v)]); }
+    if let Some(v) = &params.tag_key { req = req.query(&[("tagKey", v)]); }
+    if let Some(v) = &params.tag_operator { req = req.query(&[("tagOperator", v)]); }
+    if let Some(v) = &params.tag_value { req = req.query(&[("tagValue", v)]); }
 
     client.execute(req).await
 }

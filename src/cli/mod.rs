@@ -154,7 +154,7 @@ pub enum Commands {
     /// Tenant operations
     Tenant(tenant::TenantArgs),
     /// List and filter security findings
-    Findings(findings::FindingsArgs),
+    Findings(Box<findings::FindingsArgs>),
     /// Asset inventory operations
     Assets(assets::AssetsArgs),
     /// Asset group management

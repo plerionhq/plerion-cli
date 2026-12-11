@@ -247,6 +247,82 @@ async fn test_cli_findings_list_rejects_an_unknown_integration_category() {
 }
 
 #[tokio::test]
+async fn test_cli_findings_tag_search_follows_the_scan_cursor_until_the_page_fills() {
+    use mockito::Matcher;
+    let mut server = Server::new_async().await;
+    let tag_params = || vec![
+        Matcher::UrlEncoded("scan".into(), "true".into()),
+        Matcher::UrlEncoded("tagKey".into(), "accessibility".into()),
+        Matcher::UrlEncoded("tagOperator".into(), "startsWith".into()),
+        Matcher::UrlEncoded("tagValue".into(), "prop".into()),
+        Matcher::UrlEncoded("perPage".into(), "2".into()),
+    ];
+    // First call: no matches yet, a cursor to carry on. With no cursor, scan
+    // follows perPage directly.
+    let first = server
+        .mock("GET", "/v1/tenant/findings")
+        .match_query(Matcher::AllOf([tag_params(), vec![Matcher::Regex("perPage=2&scan=true".into())]].concat()))
+        .with_status(200)
+        .with_body(serde_json::json!({
+            "data": [],
+            "meta": { "perPage": 2, "scan": { "cursor": "c1", "scanned": 2000, "total": 4000, "done": false } }
+        }).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+    let second = server
+        .mock("GET", "/v1/tenant/findings")
+        .match_query(Matcher::AllOf([tag_params(), vec![Matcher::UrlEncoded("cursor".into(), "c1".into())]].concat()))
+        .with_status(200)
+        .with_body(serde_json::json!({
+            "data": [
+                { "id": "prn:findings:one", "detectionId": "PLERION-AWS-788", "status": "FAILED" },
+                { "id": "prn:findings:two", "detectionId": "PLERION-AWS-16", "status": "FAILED" }
+            ],
+            "meta": { "perPage": 2, "scan": { "cursor": "c2", "scanned": 900, "done": false } }
+        }).to_string())
+        .expect(1)
+        .create_async()
+        .await;
+
+    let output = run_plerion(
+        &["findings", "list", "--scan", "--tag-key", "accessibility", "--tag-operator", "startsWith",
+            "--tag-value", "prop", "--per-page", "2", "--output", "json"],
+        "test-key",
+        &server.url(),
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(stdout.contains("prn:findings:one") && stdout.contains("prn:findings:two"));
+    first.assert_async().await;
+    second.assert_async().await;
+}
+
+#[test]
+fn test_cli_findings_tag_filters_need_scan() {
+    let output = run_plerion(
+        &["findings", "list", "--tag-key", "accessibility"],
+        "test-key",
+        "http://127.0.0.1:9",
+    );
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("--scan"), "stderr: {stderr}");
+}
+
+#[test]
+fn test_cli_findings_scan_conflicts_with_sort() {
+    let output = run_plerion(
+        &["findings", "list", "--scan", "--sort-by", "status"],
+        "test-key",
+        "http://127.0.0.1:9",
+    );
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("--sort-by"), "stderr: {stderr}");
+}
+
+#[tokio::test]
 async fn test_cli_vulnerabilities_list_with_integration_category() {
     let mut server = Server::new_async().await;
     let mock = server
