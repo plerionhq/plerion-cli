@@ -143,30 +143,6 @@ pub fn check_epss_range(
     Ok(())
 }
 
-/// Follows the scan cursor until `want` matches are found, or until the scan
-/// is done when `all` is set. A short or empty page only means keep reading.
-async fn scan_vulnerabilities(
-    client: &PlerionClient,
-    mut params: ListVulnerabilitiesParams,
-    want: u32,
-    all: bool,
-) -> anyhow::Result<Vec<crate::api::models::vulnerabilities::Vulnerability>> {
-    let mut items = Vec::new();
-    params.scan = Some(true);
-    loop {
-        let remaining = if all { 1000 } else { want.saturating_sub(items.len() as u32) };
-        params.per_page = Some(remaining.clamp(1, 1000));
-        let resp = list_vulnerabilities(client, &params).await?;
-        items.extend(resp.data);
-        let next = resp.meta.scan.and_then(|s| if s.done { None } else { s.cursor });
-        match next {
-            Some(cursor) if all || (items.len() as u32) < want => params.cursor = Some(cursor),
-            _ => break,
-        }
-    }
-    Ok(items)
-}
-
 pub async fn run(args: &VulnerabilitiesArgs, config: &Config) -> anyhow::Result<()> {
     let client = PlerionClient::new(config)?;
     match &args.command {
@@ -203,7 +179,20 @@ pub async fn run(args: &VulnerabilitiesArgs, config: &Config) -> anyhow::Result<
                 ..Default::default()
             };
             if a.scan {
-                let items = scan_vulnerabilities(&client, params, a.per_page, a.all).await?;
+                let client = &client;
+                let items = super::scan_list(a.per_page, a.all, move |per_page, cursor| {
+                    let p = ListVulnerabilitiesParams {
+                        scan: Some(true),
+                        per_page: Some(per_page),
+                        cursor,
+                        ..params.clone()
+                    };
+                    async move {
+                        let resp = list_vulnerabilities(client, &p).await?;
+                        Ok::<_, anyhow::Error>(super::ScanPage { rows: resp.data, scan: resp.meta.scan })
+                    }
+                })
+                .await?;
                 output::render_list(&items, config.output, config.query.as_deref(), config.no_color)?;
             } else if a.all {
                 let mut all_items = Vec::new();

@@ -2,7 +2,7 @@ use crate::api::client::PlerionClient;
 use crate::api::models::vulnerabilities::{VulnerabilitiesResponse, ExemptionsResponse};
 use crate::error::PlerionError;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct ListVulnerabilitiesParams {
     pub vulnerability_ids: Option<String>,
     pub asset_ids: Option<String>,

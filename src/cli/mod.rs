@@ -21,6 +21,7 @@ pub mod well_architected;
 pub mod workload_scans;
 
 use clap::{Parser, Subcommand};
+use crate::api::models::assets::ScanMeta;
 use crate::output::OutputFormat;
 
 #[derive(Parser, Debug)]
@@ -95,6 +96,35 @@ pub fn is_last_cursor_page(has_next_page: Option<bool>, cursor: Option<&str>, pa
 /// or the same cursor sent back, ends the loop.
 pub fn is_last_filtered_page(has_next_page: Option<bool>, cursor: Option<&str>, sent_cursor: Option<&str>) -> bool {
     has_next_page == Some(false) || cursor.is_none() || cursor == sent_cursor
+}
+
+/// One call to a list in scan mode: the rows it returned and its `meta.scan`.
+pub struct ScanPage<T> {
+    pub rows: Vec<T>,
+    pub scan: Option<ScanMeta>,
+}
+
+/// Follows a scan-mode list's cursor until `want` matches are found, or until
+/// the scan is done when `all` is set. A short or empty page only means keep
+/// reading. `fetch` makes one call with the given perPage and cursor.
+pub async fn scan_list<T, F, Fut>(want: u32, all: bool, mut fetch: F) -> anyhow::Result<Vec<T>>
+where
+    F: FnMut(u32, Option<String>) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<ScanPage<T>>>,
+{
+    let mut items = Vec::new();
+    let mut cursor = None;
+    loop {
+        let remaining = if all { 1000 } else { want.saturating_sub(items.len() as u32) };
+        let page = fetch(remaining.clamp(1, 1000), cursor.take()).await?;
+        items.extend(page.rows);
+        let next = page.scan.and_then(|s| if s.done { None } else { s.cursor });
+        match next {
+            Some(next) if all || (items.len() as u32) < want => cursor = Some(next),
+            _ => break,
+        }
+    }
+    Ok(items)
 }
 
 /// Normalize provider names so that common case variants are accepted.
