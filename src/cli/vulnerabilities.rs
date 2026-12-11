@@ -51,9 +51,11 @@ pub struct ListVulnArgs {
     pub sort_order: Option<String>,
     #[arg(long, default_value = "50")] pub per_page: u32,
     #[arg(long)] pub all: bool,
-    /// Read the tenant in steps, for a --package-name or --target-name search
-    /// that times out on a large tenant. Keeps reading until --per-page
-    /// matches are found, or every match with --all. Lists in a fixed order.
+    /// Read the tenant's vulnerabilities in batches until --per-page of them
+    /// match, or all of them have been read. With --all, read every
+    /// vulnerability and return every match. Use it for a --package-name or
+    /// --target-name search that times out on a large tenant. Lists in a fixed
+    /// order.
     #[arg(long, conflicts_with_all = ["sort_by", "sort_order"])]
     pub scan: bool,
     #[arg(long)] pub vulnerability_id: Option<String>,
