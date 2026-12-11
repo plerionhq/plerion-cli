@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use crate::api::models::assets::deserialize_option_u32_or_string;
+use crate::api::models::assets::{deserialize_option_u32_or_string, ScanMeta};
 use crate::output::TableRenderable;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -60,6 +60,8 @@ pub struct PaginationMeta {
     pub page: Option<u32>,
     pub has_next_page: Option<bool>,
     pub has_previous_page: Option<bool>,
+    /// Set only when the request asked for scan=true.
+    pub scan: Option<ScanMeta>,
 }
 
 impl TableRenderable for Finding {

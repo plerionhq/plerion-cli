@@ -151,3 +151,38 @@ async fn test_list_findings_with_ids_and_asset_id() {
     assert_eq!(resp.data.len(), 0);
     mock.assert_async().await;
 }
+
+#[tokio::test]
+async fn test_list_findings_sends_tag_params_and_reads_the_scan_meta() {
+    use mockito::Matcher;
+    let mut server = Server::new_async().await;
+    let mock = server
+        .mock("GET", "/v1/tenant/findings")
+        .match_query(Matcher::AllOf(vec![
+            Matcher::UrlEncoded("scan".into(), "true".into()),
+            Matcher::UrlEncoded("tagKey".into(), "Environment".into()),
+            Matcher::UrlEncoded("tagOperator".into(), "any".into()),
+        ]))
+        .with_status(200)
+        .with_header("Content-Type", "application/json")
+        .with_body(serde_json::json!({
+            "data": [],
+            "meta": { "perPage": 50, "scan": { "cursor": "c1", "scanned": 1381, "total": 2901188, "done": false } }
+        }).to_string())
+        .create_async()
+        .await;
+
+    let client = PlerionClient::with_base_url(&server.url(), "test_key").unwrap();
+    let params = ListFindingsParams {
+        scan: Some(true),
+        tag_key: Some("Environment".into()),
+        tag_operator: Some("any".into()),
+        ..Default::default()
+    };
+    let resp = list_findings(&client, &params).await.unwrap();
+    let scan = resp.meta.scan.expect("meta.scan");
+    assert_eq!(scan.cursor.as_deref(), Some("c1"));
+    assert_eq!(scan.scanned, 1381);
+    assert!(!scan.done);
+    mock.assert_async().await;
+}

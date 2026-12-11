@@ -98,6 +98,26 @@ pub struct ListFindingsArgs {
     /// Fetch all pages automatically
     #[arg(long)]
     pub all: bool,
+
+    /// Read the tenant's findings in batches until --per-page of them match, or
+    /// all of them have been read. With --all, read every finding and return
+    /// every match. Required by --tag-key, --tag-operator and --tag-value.
+    /// Lists newest first
+    #[arg(long, conflicts_with_all = ["sort_by", "sort_order"])]
+    pub scan: bool,
+
+    /// Filter by the key of a tag on the finding's asset (case-sensitive). Needs --scan
+    #[arg(long, requires = "scan")]
+    pub tag_key: Option<String>,
+
+    /// How the tag matches (default: equals with --tag-value, any without). Needs --scan
+    #[arg(long, requires = "scan", value_parser = ["equals", "startsWith", "endsWith",
+        "contains", "any", "doesNotExist"])]
+    pub tag_operator: Option<String>,
+
+    /// Tag value to match (case-sensitive). Needs --scan
+    #[arg(long, requires = "scan")]
+    pub tag_value: Option<String>,
 }
 
 pub async fn run(args: &FindingsArgs, config: &Config) -> anyhow::Result<()> {
@@ -124,10 +144,30 @@ pub async fn run(args: &FindingsArgs, config: &Config) -> anyhow::Result<()> {
                 sort_by: list_args.sort_by.clone(),
                 sort_order: list_args.sort_order.clone(),
                 per_page: Some(list_args.per_page.unwrap_or(50)),
+                tag_key: list_args.tag_key.clone(),
+                tag_operator: list_args.tag_operator.clone(),
+                tag_value: list_args.tag_value.clone(),
                 ..Default::default()
             };
 
-            if list_args.all {
+            if list_args.scan {
+                let client = &client;
+                let want = list_args.per_page.unwrap_or(50);
+                let items = super::scan_list(want, list_args.all, move |per_page, cursor| {
+                    let p = ListFindingsParams {
+                        scan: Some(true),
+                        per_page: Some(per_page),
+                        cursor,
+                        ..params.clone()
+                    };
+                    async move {
+                        let resp = list_findings(client, &p).await?;
+                        Ok::<_, anyhow::Error>(super::ScanPage { rows: resp.data, scan: resp.meta.scan })
+                    }
+                })
+                .await?;
+                output::render_list(&items, config.output, config.query.as_deref(), config.no_color)?;
+            } else if list_args.all {
                 let mut all_findings = Vec::new();
                 let mut cursor: Option<String> = None;
                 loop {
