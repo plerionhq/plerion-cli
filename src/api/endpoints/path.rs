@@ -52,6 +52,21 @@ pub(crate) fn segment(id: &str, label: &str) -> Result<String, PlerionError> {
     Ok(utf8_percent_encode(id, PATH_SEGMENT).to_string())
 }
 
+/// Path of a report route under one integration's framework, shared by the
+/// compliance and well-architected commands.
+pub(crate) fn framework_path(
+    integration_id: &str,
+    collection: &str,
+    framework_id: &str,
+    action: &str,
+) -> Result<String, PlerionError> {
+    Ok(format!(
+        "/v1/tenant/integrations/{}/{collection}/{}/{action}",
+        segment(integration_id, "integration ID")?,
+        segment(framework_id, "framework ID")?
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::segment;

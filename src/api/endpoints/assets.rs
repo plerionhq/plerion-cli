@@ -1,5 +1,6 @@
 use crate::api::client::PlerionClient;
 use crate::api::models::assets::AssetsResponse;
+use crate::api::endpoints::path::segment;
 use crate::error::PlerionError;
 
 #[derive(Debug, Default)]
@@ -79,7 +80,7 @@ pub async fn get_asset(
     asset_id: &str,
     include: Option<&str>,
 ) -> Result<serde_json::Value, PlerionError> {
-    let mut req = client.get(&format!("/v1/tenant/assets/{asset_id}"));
+    let mut req = client.get(&format!("/v1/tenant/assets/{}", segment(asset_id, "asset ID")?));
     if let Some(v) = include { req = req.query(&[("include", v)]); }
     client.execute(req).await
 }
@@ -88,5 +89,5 @@ pub async fn get_asset_sbom(
     client: &PlerionClient,
     asset_id: &str,
 ) -> Result<serde_json::Value, PlerionError> {
-    client.execute(client.get(&format!("/v1/tenant/assets/{asset_id}/sbom"))).await
+    client.execute(client.get(&format!("/v1/tenant/assets/{}/sbom", segment(asset_id, "asset ID")?))).await
 }
