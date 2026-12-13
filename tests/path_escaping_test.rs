@@ -120,8 +120,9 @@ async fn test_framework_reports_escape_both_ids() {
 async fn test_iac_scan_results_escape_the_scan_id() {
     let mut server = Server::new_async().await;
     let base = format!("/v1/tenant/shiftleft/iac/scans/{ESCAPED}");
-    let findings = expect(&mut server, "GET", &format!("{base}/findings"), r#"{"data":[]}"#).await;
-    let vulns = expect(&mut server, "GET", &format!("{base}/vulnerabilities"), r#"{"data":[]}"#).await;
+    let page = r#"{"data":[],"meta":{"page":1,"perPage":50,"total":0,"hasNextPage":false,"hasPreviousPage":false}}"#;
+    let findings = expect(&mut server, "GET", &format!("{base}/findings"), page).await;
+    let vulns = expect(&mut server, "GET", &format!("{base}/vulnerabilities"), page).await;
     let client = PlerionClient::with_base_url(&server.url(), "k").unwrap();
 
     iac::get_iac_findings(&client, ID, &Default::default()).await.unwrap();
