@@ -1,5 +1,6 @@
 use crate::api::client::PlerionClient;
 use crate::api::models::iac::{IacFindingsResponse, IacScanResponse, IacScansResponse, IacVulnerabilitiesResponse};
+use crate::api::endpoints::path::segment;
 use crate::error::PlerionError;
 
 pub async fn upload_iac_scan(
@@ -55,7 +56,10 @@ pub async fn get_iac_findings(
     scan_id: &str,
     params: &ListIacFindingsParams,
 ) -> Result<IacFindingsResponse, PlerionError> {
-    let mut req = client.get(&format!("/v1/tenant/shiftleft/iac/scans/{scan_id}/findings"));
+    let mut req = client.get(&format!(
+        "/v1/tenant/shiftleft/iac/scans/{}/findings",
+        segment(scan_id, "scan ID")?
+    ));
     if let Some(v) = &params.ids { req = req.query(&[("ids", v)]); }
     if let Some(v) = &params.results { req = req.query(&[("results", v)]); }
     if let Some(v) = &params.detection_ids { req = req.query(&[("detectionIds", v)]); }
@@ -89,7 +93,10 @@ pub async fn get_iac_vulnerabilities(
     scan_id: &str,
     params: &ListIacVulnerabilitiesParams,
 ) -> Result<IacVulnerabilitiesResponse, PlerionError> {
-    let mut req = client.get(&format!("/v1/tenant/shiftleft/iac/scans/{scan_id}/vulnerabilities"));
+    let mut req = client.get(&format!(
+        "/v1/tenant/shiftleft/iac/scans/{}/vulnerabilities",
+        segment(scan_id, "scan ID")?
+    ));
     if let Some(v) = &params.ids { req = req.query(&[("ids", v)]); }
     if let Some(v) = &params.vulnerability_ids { req = req.query(&[("vulnerabilityIds", v)]); }
     if let Some(v) = &params.severity_sources { req = req.query(&[("severitySources", v)]); }
