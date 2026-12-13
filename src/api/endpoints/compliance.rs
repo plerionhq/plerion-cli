@@ -1,5 +1,6 @@
 use crate::api::client::PlerionClient;
 use crate::api::models::compliance::ComplianceFrameworksResponse;
+use crate::api::endpoints::path::framework_path;
 use crate::error::PlerionError;
 
 pub async fn list_compliance_frameworks(
@@ -17,9 +18,7 @@ pub async fn request_compliance_report(
     framework_id: &str,
 ) -> Result<serde_json::Value, PlerionError> {
     client
-        .execute(client.post(&format!(
-            "/v1/tenant/integrations/{integration_id}/frameworks/{framework_id}/reports"
-        )))
+        .execute(client.post(&framework_path(integration_id, "frameworks", framework_id, "reports")?))
         .await
 }
 
@@ -28,8 +27,6 @@ pub async fn download_compliance_report(
     integration_id: &str,
     framework_id: &str,
 ) -> Result<bytes::Bytes, PlerionError> {
-    let req = client.get(&format!(
-        "/v1/tenant/integrations/{integration_id}/compliance-frameworks/{framework_id}/download"
-    ));
+    let req = client.get(&framework_path(integration_id, "compliance-frameworks", framework_id, "download")?);
     client.execute_bytes(req).await
 }

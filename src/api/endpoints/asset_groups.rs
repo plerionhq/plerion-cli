@@ -2,7 +2,12 @@ use crate::api::client::PlerionClient;
 use crate::api::models::asset_groups::{
     AssetGroupResponse, AssetGroupsResponse, CreateAssetGroupRequest, UpdateAssetGroupRequest,
 };
+use crate::api::endpoints::path::segment;
 use crate::error::PlerionError;
+
+fn asset_group_path(id: &str) -> Result<String, PlerionError> {
+    Ok(format!("/v1/tenant/asset-groups/{}", segment(id, "asset group ID")?))
+}
 
 pub async fn list_asset_groups(
     client: &PlerionClient,
@@ -23,7 +28,7 @@ pub async fn get_asset_group(
     client: &PlerionClient,
     id: &str,
 ) -> Result<AssetGroupResponse, PlerionError> {
-    client.execute(client.get(&format!("/v1/tenant/asset-groups/{id}"))).await
+    client.execute(client.get(&asset_group_path(id)?)).await
 }
 
 pub async fn create_asset_group(
@@ -41,12 +46,12 @@ pub async fn update_asset_group(
     body: UpdateAssetGroupRequest,
 ) -> Result<AssetGroupResponse, PlerionError> {
     client
-        .execute(client.patch(&format!("/v1/tenant/asset-groups/{id}")).json(&body))
+        .execute(client.patch(&asset_group_path(id)?).json(&body))
         .await
 }
 
 pub async fn delete_asset_group(client: &PlerionClient, id: &str) -> Result<(), PlerionError> {
-    let req = client.delete(&format!("/v1/tenant/asset-groups/{id}"));
+    let req = client.delete(&asset_group_path(id)?);
     let resp = req.send().await?;
     if resp.status().is_success() {
         Ok(())

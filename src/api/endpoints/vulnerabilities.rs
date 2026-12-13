@@ -1,5 +1,6 @@
 use crate::api::client::PlerionClient;
 use crate::api::models::vulnerabilities::{VulnerabilitiesResponse, ExemptionsResponse};
+use crate::api::endpoints::path::segment;
 use crate::error::PlerionError;
 
 #[derive(Debug, Default, Clone)]
@@ -76,13 +77,28 @@ pub async fn list_vulnerabilities(
     client.execute(req).await
 }
 
+fn exemptions_path(profile_id: &str) -> Result<String, PlerionError> {
+    Ok(format!(
+        "/v1/tenant/profiles/{}/vulnerability/exemptions",
+        segment(profile_id, "profile ID")?
+    ))
+}
+
+fn exemption_path(profile_id: &str, exemption_id: &str) -> Result<String, PlerionError> {
+    Ok(format!(
+        "{}/{}",
+        exemptions_path(profile_id)?,
+        segment(exemption_id, "exemption ID")?
+    ))
+}
+
 pub async fn list_exemptions(
     client: &PlerionClient,
     profile_id: &str,
     limit: Option<u32>,
     cursor: Option<&str>,
 ) -> Result<ExemptionsResponse, PlerionError> {
-    let mut req = client.get(&format!("/v1/tenant/profiles/{profile_id}/vulnerability/exemptions"));
+    let mut req = client.get(&exemptions_path(profile_id)?);
     if let Some(v) = limit { req = req.query(&[("limit", v)]); }
     if let Some(v) = cursor { req = req.query(&[("cursor", v)]); }
     client.execute(req).await
@@ -94,9 +110,7 @@ pub async fn get_exemption(
     exemption_id: &str,
 ) -> Result<serde_json::Value, PlerionError> {
     client
-        .execute(client.get(&format!(
-            "/v1/tenant/profiles/{profile_id}/vulnerability/exemptions/{exemption_id}"
-        )))
+        .execute(client.get(&exemption_path(profile_id, exemption_id)?))
         .await
 }
 
@@ -108,7 +122,7 @@ pub async fn create_exemption(
     client
         .execute(
             client
-                .post(&format!("/v1/tenant/profiles/{profile_id}/vulnerability/exemptions"))
+                .post(&exemptions_path(profile_id)?)
                 .json(&body),
         )
         .await
@@ -123,9 +137,7 @@ pub async fn update_exemption(
     client
         .execute(
             client
-                .patch(&format!(
-                    "/v1/tenant/profiles/{profile_id}/vulnerability/exemptions/{exemption_id}"
-                ))
+                .patch(&exemption_path(profile_id, exemption_id)?)
                 .json(&body),
         )
         .await
@@ -136,9 +148,7 @@ pub async fn delete_exemption(
     profile_id: &str,
     exemption_id: &str,
 ) -> Result<(), PlerionError> {
-    let req = client.delete(&format!(
-        "/v1/tenant/profiles/{profile_id}/vulnerability/exemptions/{exemption_id}"
-    ));
+    let req = client.delete(&exemption_path(profile_id, exemption_id)?);
     let resp = req.send().await?;
     if resp.status().is_success() {
         Ok(())
