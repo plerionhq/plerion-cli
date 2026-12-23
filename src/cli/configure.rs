@@ -1,6 +1,7 @@
 use clap::{Args, Subcommand};
 use crate::config::credentials;
 use crate::config::VALID_REGIONS;
+use crate::output::{OutputFormat, VALID_OUTPUT_FORMATS};
 
 #[derive(Args, Debug)]
 pub struct ConfigureArgs {
@@ -61,8 +62,11 @@ fn interactive_configure() -> anyhow::Result<()> {
         .trim()
         .to_string();
     let output = if output.is_empty() { "table".to_string() } else { output };
+    let output: OutputFormat = output.parse().map_err(|_| {
+        anyhow::anyhow!("Invalid output format '{output}'. Valid: {}", VALID_OUTPUT_FORMATS.join(", "))
+    })?;
 
-    credentials::write_profile(&profile, &api_key, &region, &output)?;
+    credentials::write_profile(&profile, &api_key, &region, &output.to_string())?;
 
     println!("\n✓ Profile '{profile}' saved.");
     println!("  Credentials: {}", credentials::credentials_path().display());

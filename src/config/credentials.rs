@@ -1,14 +1,13 @@
 use crate::error::PlerionError;
-use crate::output::OutputFormat;
 use configparser::ini::Ini;
 use std::path::PathBuf;
-use std::str::FromStr;
 
 #[derive(Debug, Default)]
 pub struct ProfileConfig {
     pub api_key: Option<String>,
     pub region: Option<String>,
-    pub output: Option<OutputFormat>,
+    /// As written in the file. `Config::load` parses it.
+    pub output: Option<String>,
     pub endpoint_url: Option<String>,
 }
 
@@ -37,7 +36,7 @@ pub fn load_profile(profile: &str) -> Result<ProfileConfig, PlerionError> {
             result.region = Some(r);
         }
         if let Some(o) = cfg.get(profile, "output") {
-            result.output = OutputFormat::from_str(&o).ok();
+            result.output = Some(o);
         }
         if let Some(u) = cfg.get(profile, "endpoint_url") {
             result.endpoint_url = Some(u);
