@@ -1,6 +1,7 @@
 pub mod credentials;
 
 use crate::error::PlerionError;
+use crate::output::{OutputFormat, VALID_OUTPUT_FORMATS};
 use std::path::PathBuf;
 
 pub const VALID_REGIONS: &[&str] = &["au", "sg1", "in1", "us1", "kr1"];
@@ -11,7 +12,7 @@ pub struct Config {
     pub region: String,
     #[allow(dead_code)]
     pub profile: String,
-    pub output: crate::output::OutputFormat,
+    pub output: OutputFormat,
     pub no_color: bool,
     pub query: Option<String>,
     /// Custom base URL (overrides region-derived URL)
@@ -69,8 +70,7 @@ impl Config {
         // Resolve output format
         let output = overrides
             .output
-            .or(file_config.output)
-            .unwrap_or(crate::output::OutputFormat::Table);
+            .unwrap_or_else(|| profile_output(file_config.output.as_deref(), &profile));
 
         // Resolve no_color: env NO_COLOR or --no-color flag
         let no_color = overrides.no_color
@@ -104,6 +104,21 @@ impl Config {
     }
 }
 
+/// Parse a profile's output format. An unknown one warns and uses a table.
+fn profile_output(value: Option<&str>, profile: &str) -> OutputFormat {
+    let value = value.unwrap_or_default().trim();
+    if value.is_empty() {
+        return OutputFormat::Table;
+    }
+    value.parse().unwrap_or_else(|_| {
+        eprintln!(
+            "Warning: Invalid output format '{value}' in profile '{profile}', using table. Valid: {}",
+            VALID_OUTPUT_FORMATS.join(", ")
+        );
+        OutputFormat::Table
+    })
+}
+
 /// CLI-level overrides (from flags)
 #[derive(Debug, Default)]
 pub struct ConfigOverrides {
@@ -111,7 +126,7 @@ pub struct ConfigOverrides {
     pub api_key: Option<String>,
     pub region: Option<String>,
     pub endpoint_url: Option<String>,
-    pub output: Option<crate::output::OutputFormat>,
+    pub output: Option<OutputFormat>,
     pub no_color: bool,
     pub query: Option<String>,
 }

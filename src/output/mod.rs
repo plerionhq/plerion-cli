@@ -7,6 +7,8 @@ use crate::error::PlerionError;
 use serde::Serialize;
 use std::str::FromStr;
 
+pub const VALID_OUTPUT_FORMATS: &[&str] = &["table", "json", "yaml", "text"];
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum OutputFormat {
     Table,
