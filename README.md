@@ -142,7 +142,7 @@ plerion [global flags] <command> <subcommand> [flags]
 | `--api-key <key>` | Override API key |
 | `--endpoint-url <url>` | Custom API base URL |
 | `--output <format>` | `table`, `json`, `yaml`, `text` |
-| `--query <jmespath>` | JMESPath filter (output always JSON) |
+| `--query <jmespath>` | JMESPath filter, run on the JSON that `--output json` prints |
 | `--no-color` | Disable colour output |
 
 ### Examples
@@ -150,7 +150,7 @@ plerion [global flags] <command> <subcommand> [flags]
 ```bash
 plerion findings list --severity CRITICAL --output table
 plerion tenant get --output json
-plerion findings list --output json --query 'data[0].detectionId'
+plerion findings list --output json --query '[0].detectionId'
 plerion assets list --is-publicly-exposed
 plerion vulnerabilities list --severity CRITICAL,HIGH --all
 plerion vulnerabilities list --epss-score-gte 0.1 --sort-by epssScore --sort-order desc
